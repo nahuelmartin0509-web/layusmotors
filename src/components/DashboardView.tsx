@@ -1,0 +1,419 @@
+import React from 'react';
+import {
+  TrendingUp,
+  Wallet,
+  Clock,
+  AlertTriangle,
+  CheckCircle2,
+  MessageCircle,
+  ArrowUpRight,
+  CalendarClock,
+  DollarSign,
+} from 'lucide-react';
+import { ClientOperation, Vehicle } from '../types';
+import { computeDashboardMetrics } from '../utils/finance';
+import { buildWhatsAppUrl, formatARS, formatDateAR } from '../utils/formatters';
+
+interface DashboardViewProps {
+  operations: ClientOperation[];
+  vehicles: Vehicle[];
+  onSelectOperation: (operationId: string) => void;
+  onNavigateTab: (tab: 'catalogo' | 'clientes' | 'cotizador') => void;
+}
+
+export const DashboardView: React.FC<DashboardViewProps> = ({
+  operations,
+  vehicles,
+  onSelectOperation,
+  onNavigateTab,
+}) => {
+  const metrics = computeDashboardMetrics(operations, vehicles);
+
+  const porcentajeCobroMes =
+    metrics.proyectadoMesActual > 0
+      ? Math.min(100, Math.round((metrics.cobradoMesActual / metrics.proyectadoMesActual) * 100))
+      : metrics.cobradoMesActual > 0
+        ? 100
+        : 0;
+
+  const diferenciaFinanciacion = metrics.gananciaFinanciadaTotal - metrics.gananciaContadoTotal;
+
+  const disponiblesCount = vehicles.filter((v) => v.estado === 'disponible').length;
+  const senadosCount = vehicles.filter((v) => v.estado === 'senado').length;
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
+            Tablero Financiero
+          </h1>
+          <p className="text-sm text-zinc-500">
+            Resumen en tiempo real • Período actual:{' '}
+            <span className="text-zinc-900 font-semibold">{metrics.mesActualLabel}</span>
+          </p>
+        </div>
+        <div className="flex items-center gap-2">
+          <button
+            onClick={() => onNavigateTab('cotizador')}
+            className="px-3.5 py-2 rounded-xl bg-white hover:bg-zinc-50 border border-zinc-200 text-xs font-medium text-zinc-700 transition-colors cursor-pointer shadow-xs"
+          >
+            Cotizador Rápido
+          </button>
+          <button
+            onClick={() => onNavigateTab('clientes')}
+            className="px-3.5 py-2 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-xs font-semibold text-white transition-colors cursor-pointer shadow-md shadow-[#DC2626]/20"
+          >
+            + Nueva Venta / Financiación
+          </button>
+        </div>
+      </div>
+
+      {/* 4 Main Financial KPIs */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* KPI 1: Ingresos del mes en curso */}
+        <div className="bg-white border border-zinc-200 rounded-2xl p-5 flex flex-col justify-between shadow-xs">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-xs font-medium text-zinc-500">
+              Cobros del Mes ({metrics.mesActualLabel})
+            </span>
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center">
+              <DollarSign className="w-4 h-4 text-emerald-600" />
+            </div>
+          </div>
+          <div>
+            <div className="text-2xl font-bold tracking-tight text-emerald-600">
+              {formatARS(metrics.cobradoMesActual)}
+            </div>
+            <p className="text-xs text-zinc-500 mt-1">
+              Proyectado del mes:{' '}
+              <span className="text-zinc-900 font-semibold">
+                {formatARS(metrics.proyectadoMesActual)}
+              </span>
+            </p>
+          </div>
+          <div className="mt-4">
+            <div className="flex items-center justify-between text-[11px] mb-1.5">
+              <span className="text-zinc-500">Efectividad (incl. adelantadas)</span>
+              <span className="font-semibold text-zinc-900">{porcentajeCobroMes}%</span>
+            </div>
+            <div className="w-full h-1.5 bg-zinc-100 rounded-full overflow-hidden">
+              <div
+                className="h-full bg-emerald-500 rounded-full transition-all duration-500"
+                style={{ width: `${porcentajeCobroMes}%` }}
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* KPI 2: Capital Financiado Activo */}
+        <div className="bg-white border border-zinc-200 rounded-2xl p-5 flex flex-col justify-between shadow-xs">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-xs font-medium text-zinc-500">
+              Capital Financiado Activo
+            </span>
+            <div className="w-8 h-8 rounded-lg bg-red-50 border border-red-200 flex items-center justify-center">
+              <Wallet className="w-4 h-4 text-[#DC2626]" />
+            </div>
+          </div>
+          <div>
+            <div className="text-2xl font-bold tracking-tight text-zinc-900">
+              {formatARS(metrics.capitalFinanciadoActivo)}
+            </div>
+            <p className="text-xs text-zinc-500 mt-1">
+              En {metrics.clientesConSaldo.length}{' '}
+              {metrics.clientesConSaldo.length === 1 ? 'operación activa' : 'operaciones activas'}
+            </p>
+          </div>
+          <div className="mt-4 pt-3 border-t border-zinc-100 flex items-center justify-between text-[11px] text-zinc-500">
+            <span>Stock disponible: {disponiblesCount}</span>
+            <span>Señado: {senadosCount}</span>
+          </div>
+        </div>
+
+        {/* KPI 3: Saldo Pendiente Total */}
+        <div className="bg-white border border-zinc-200 rounded-2xl p-5 flex flex-col justify-between shadow-xs">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-xs font-medium text-zinc-500">
+              Saldo Pendiente por Cobrar
+            </span>
+            <div className="w-8 h-8 rounded-lg bg-amber-50 border border-amber-200 flex items-center justify-center">
+              <Clock className="w-4 h-4 text-amber-600" />
+            </div>
+          </div>
+          <div>
+            <div className="text-2xl font-bold tracking-tight text-amber-600">
+              {formatARS(metrics.saldoPendienteTotal)}
+            </div>
+            <p className="text-xs text-zinc-500 mt-1">
+              Total restante entre clientes activos
+            </p>
+          </div>
+          <div className="mt-4 pt-3 border-t border-zinc-100 flex items-center justify-between text-[11px]">
+            <span className="text-zinc-500">Cuotas vencidas:</span>
+            <span
+              className={`font-semibold ${
+                metrics.alertasVencidas.length > 0 ? 'text-rose-600' : 'text-emerald-600'
+              }`}
+            >
+              {metrics.alertasVencidas.length}
+            </span>
+          </div>
+        </div>
+
+        {/* KPI 4: Rentabilidad y Márgenes */}
+        <div className="bg-white border border-zinc-200 rounded-2xl p-5 flex flex-col justify-between shadow-xs">
+          <div className="flex items-center justify-between mb-3">
+            <span className="text-xs font-medium text-zinc-500">
+              Rentabilidad Operaciones
+            </span>
+            <div className="w-8 h-8 rounded-lg bg-emerald-50 border border-emerald-200 flex items-center justify-center">
+              <TrendingUp className="w-4 h-4 text-emerald-600" />
+            </div>
+          </div>
+          <div>
+            <div className="text-2xl font-bold tracking-tight text-zinc-900">
+              {formatARS(metrics.gananciaFinanciadaTotal)}
+            </div>
+            <p className="text-xs text-zinc-500 mt-1">
+              Ganancia financiada total
+            </p>
+          </div>
+          <div className="mt-4 pt-3 border-t border-zinc-100 space-y-1 text-[11px]">
+            <div className="flex items-center justify-between">
+              <span className="text-zinc-500">Ganancia contado base:</span>
+              <span className="text-zinc-900 font-medium">
+                {formatARS(metrics.gananciaContadoTotal)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between">
+              <span className="text-zinc-500">Plus por financiación:</span>
+              <span className="text-emerald-600 font-semibold">
+                +{formatARS(Math.max(0, diferenciaFinanciacion))}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Middle Section: Quick Alerts + Client Balances Breakdown */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Alertas Rápidas */}
+        <div className="lg:col-span-5 bg-white border border-zinc-200 rounded-2xl p-5 flex flex-col shadow-xs">
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-2">
+              <AlertTriangle className="w-4 h-4 text-amber-600" />
+              <h2 className="text-sm font-semibold text-zinc-900">
+                Alertas Rápidas de Cobranza
+              </h2>
+            </div>
+            <span className="text-[11px] text-zinc-500">Próx. 7 días y vencidas</span>
+          </div>
+
+          {metrics.alertasVencidas.length === 0 && metrics.alertasProximas.length === 0 ? (
+            <div className="flex-1 flex flex-col items-center justify-center py-10 text-center">
+              <div className="w-10 h-10 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center mb-3">
+                <CheckCircle2 className="w-5 h-5 text-emerald-600" />
+              </div>
+              <p className="text-sm font-medium text-zinc-900">Todo al día</p>
+              <p className="text-xs text-zinc-500 mt-1 max-w-xs">
+                No hay cuotas vencidas ni vencimientos en los próximos 7 días.
+              </p>
+            </div>
+          ) : (
+            <div className="space-y-3 overflow-y-auto max-h-[380px] pr-1">
+              {metrics.alertasVencidas.map(({ op, cuota, diasAtraso }) => {
+                const msg = `Hola ${op.clienteNombre}, te escribimos de *Layus Motors* (Termas de Río Hondo). Te recordamos que tu Cuota ${cuota.numero}/${op.cuotas.length} por ${op.vehiculoNombre} de ${formatARS(cuota.monto)} venció el ${formatDateAR(cuota.fechaVencimiento)} (${diasAtraso} días de atraso). ¡Quedamos a disposición!`;
+                return (
+                  <div
+                    key={`${op.id}-${cuota.numero}`}
+                    className="rounded-xl bg-rose-50 border border-rose-200 p-3.5 space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-200 mb-1">
+                          VENCIDA • {diasAtraso}d atraso
+                        </span>
+                        <p className="text-sm font-semibold text-zinc-900">
+                          {op.clienteNombre}
+                        </p>
+                        <p className="text-xs text-zinc-600">
+                          {op.vehiculoNombre} • Cuota {cuota.numero}/{op.cuotas.length}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-sm font-bold text-rose-700">
+                          {formatARS(cuota.monto)}
+                        </p>
+                        <p className="text-[11px] text-zinc-500">
+                          Vto: {formatDateAR(cuota.fechaVencimiento)}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 pt-1">
+                      <a
+                        href={buildWhatsAppUrl(op.clienteTelefono, msg)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition-colors"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        WhatsApp
+                      </a>
+                      <button
+                        onClick={() => onSelectOperation(op.id)}
+                        className="inline-flex items-center justify-center gap-1 py-1.5 px-3 rounded-lg bg-white hover:bg-zinc-50 border border-zinc-200 text-xs font-medium text-zinc-700 transition-colors cursor-pointer"
+                      >
+                        Ver Ficha
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+
+              {metrics.alertasProximas.map(({ op, cuota, diasRestantes }) => {
+                const msg = `Hola ${op.clienteNombre}, te saludamos de *Layus Motors*. Te recordamos que el ${formatDateAR(cuota.fechaVencimiento)} vence tu Cuota ${cuota.numero}/${op.cuotas.length} por ${op.vehiculoNombre} (${formatARS(cuota.monto)}). ¡Muchas gracias!`;
+                return (
+                  <div
+                    key={`${op.id}-${cuota.numero}`}
+                    className="rounded-xl bg-amber-50 border border-amber-200 p-3.5 space-y-2.5"
+                  >
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200 mb-1">
+                          {diasRestantes === 0
+                            ? 'VENCE HOY'
+                            : `VENCE EN ${diasRestantes} DÍAS`}
+                        </span>
+                        <p className="text-sm font-semibold text-zinc-900">
+                          {op.clienteNombre}
+                        </p>
+                        <p className="text-xs text-zinc-600">
+                          {op.vehiculoNombre} • Cuota {cuota.numero}/{op.cuotas.length}
+                        </p>
+                      </div>
+                      <div className="text-right">
+                        <p className="text-sm font-bold text-amber-700">
+                          {formatARS(cuota.monto)}
+                        </p>
+                        <p className="text-[11px] text-zinc-500">
+                          Vto: {formatDateAR(cuota.fechaVencimiento)}
+                        </p>
+                      </div>
+                    </div>
+                    <div className="flex items-center gap-2 pt-1">
+                      <a
+                        href={buildWhatsAppUrl(op.clienteTelefono, msg)}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition-colors"
+                      >
+                        <MessageCircle className="w-3.5 h-3.5" />
+                        Recordar WhatsApp
+                      </a>
+                      <button
+                        onClick={() => onSelectOperation(op.id)}
+                        className="inline-flex items-center justify-center gap-1 py-1.5 px-3 rounded-lg bg-white hover:bg-zinc-50 border border-zinc-200 text-xs font-medium text-zinc-700 transition-colors cursor-pointer"
+                      >
+                        Cobrar
+                        <ArrowUpRight className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+
+        {/* Desglose por Cliente y Próximos Vencimientos */}
+        <div className="lg:col-span-7 bg-white border border-zinc-200 rounded-2xl p-5 shadow-xs">
+          <div className="flex items-center justify-between mb-4">
+            <div className="flex items-center gap-2">
+              <CalendarClock className="w-4 h-4 text-[#DC2626]" />
+              <h2 className="text-sm font-semibold text-zinc-900">
+                Desglose de Saldos por Cliente Activo
+              </h2>
+            </div>
+            <button
+              onClick={() => onNavigateTab('clientes')}
+              className="text-xs text-[#DC2626] font-medium hover:underline cursor-pointer"
+            >
+              Ver todos →
+            </button>
+          </div>
+
+          {metrics.clientesConSaldo.length === 0 ? (
+            <div className="py-12 text-center text-xs text-zinc-500">
+              No hay clientes con saldo pendiente actualmente.
+            </div>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left border-collapse">
+                <thead>
+                  <tr className="border-b border-zinc-200 text-[11px] font-medium text-zinc-500 uppercase tracking-wider">
+                    <th className="pb-3 pr-3">Cliente / Unidad</th>
+                    <th className="pb-3 px-3">Cuotas</th>
+                    <th className="pb-3 px-3">Próx. Vto</th>
+                    <th className="pb-3 px-3 text-right">Saldo Pendiente</th>
+                    <th className="pb-3 pl-3 text-right">Acción</th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-zinc-100 text-sm">
+                  {metrics.clientesConSaldo.map(({ op, summary }) => {
+                    const isAtrasado = summary.grupoEstado === 'atrasado';
+                    return (
+                      <tr
+                        key={op.id}
+                        className="hover:bg-zinc-50 transition-colors"
+                      >
+                        <td className="py-3.5 pr-3">
+                          <div className="font-semibold text-zinc-900 text-xs sm:text-sm">
+                            {op.clienteNombre}
+                          </div>
+                          <div className="text-[11px] text-zinc-500 mt-0.5">
+                            {op.vehiculoNombre}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-3">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-zinc-100 border border-zinc-200 text-zinc-800">
+                            {summary.cuotasAbonadas}/{summary.cuotasTotales}
+                          </span>
+                        </td>
+                        <td className="py-3.5 px-3">
+                          <div className="flex items-center gap-1.5">
+                            <span
+                              className={`w-2 h-2 rounded-full ${
+                                isAtrasado ? 'bg-rose-500' : 'bg-emerald-500'
+                              }`}
+                            />
+                            <span className="text-xs text-zinc-800">
+                              {formatDateAR(summary.proximoVencimiento)}
+                            </span>
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-3 text-right font-bold text-zinc-900 text-xs sm:text-sm">
+                          {formatARS(summary.saldoPendiente)}
+                        </td>
+                        <td className="py-3.5 pl-3 text-right">
+                          <button
+                            onClick={() => onSelectOperation(op.id)}
+                            className="px-2.5 py-1.5 rounded-lg bg-zinc-100 hover:bg-[#DC2626] border border-zinc-200 hover:border-[#DC2626] text-xs font-medium text-zinc-800 hover:text-white transition-colors cursor-pointer"
+                          >
+                            Gestionar
+                          </button>
+                        </td>
+                      </tr>
+                    );
+                  })}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+};

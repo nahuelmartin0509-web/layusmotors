@@ -1,0 +1,335 @@
+import React, { useState } from 'react';
+import {
+  Plus,
+  Search,
+  Bike,
+  Calculator,
+  Edit3,
+  Bookmark,
+  ShoppingBag,
+  Trash2,
+  UserCheck,
+} from 'lucide-react';
+import { Vehicle, VehicleStatus } from '../types';
+import { formatARS, formatDateAR } from '../utils/formatters';
+import { VehicleModal } from './VehicleModal';
+
+interface CatalogViewProps {
+  vehicles: Vehicle[];
+  onSaveVehicle: (vehicle: Vehicle) => Promise<void>;
+  onDeleteVehicle: (vehicleId: string) => Promise<void>;
+  onQuoteVehicle: (vehicle: Vehicle) => void;
+  onSellVehicle: (vehicle: Vehicle) => void;
+  onViewOperation: (operationId: string) => void;
+}
+
+type FilterType = 'todos' | VehicleStatus;
+
+export const CatalogView: React.FC<CatalogViewProps> = ({
+  vehicles,
+  onSaveVehicle,
+  onDeleteVehicle,
+  onQuoteVehicle,
+  onSellVehicle,
+  onViewOperation,
+}) => {
+  const [filter, setFilter] = useState<FilterType>('todos');
+  const [search, setSearch] = useState('');
+  const [modalState, setModalState] = useState<{
+    open: boolean;
+    vehicle?: Vehicle | null;
+    mode?: 'edit' | 'reserve';
+  }>({ open: false });
+
+  const filtered = vehicles.filter((v) => {
+    const matchesStatus = filter === 'todos' || v.estado === filter;
+    const q = search.trim().toLowerCase();
+    const matchesSearch =
+      !q ||
+      v.nombre.toLowerCase().includes(q) ||
+      v.modelo.toLowerCase().includes(q) ||
+      String(v.anio).includes(q) ||
+      (v.reserva?.interesado.toLowerCase().includes(q) ?? false);
+    return matchesStatus && matchesSearch;
+  });
+
+  const counts = {
+    todos: vehicles.length,
+    disponible: vehicles.filter((v) => v.estado === 'disponible').length,
+    senado: vehicles.filter((v) => v.estado === 'senado').length,
+    vendido: vehicles.filter((v) => v.estado === 'vendido').length,
+  };
+
+  const getStatusBadge = (estado: VehicleStatus) => {
+    switch (estado) {
+      case 'disponible':
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white/95 backdrop-blur-md text-emerald-700 border border-emerald-300 shadow-sm">
+            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500" />
+            Disponible
+          </span>
+        );
+      case 'senado':
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white/95 backdrop-blur-md text-amber-700 border border-amber-300 shadow-sm">
+            <span className="w-1.5 h-1.5 rounded-full bg-amber-500" />
+            Señado / Reservado
+          </span>
+        );
+      case 'vendido':
+        return (
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-semibold bg-white/95 backdrop-blur-md text-rose-700 border border-rose-300 shadow-sm">
+            <span className="w-1.5 h-1.5 rounded-full bg-rose-500" />
+            Vendido / Financiado
+          </span>
+        );
+    }
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Header */}
+      <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+        <div>
+          <h1 className="text-2xl font-bold tracking-tight text-zinc-900">
+            Catálogo Interno & Stock
+          </h1>
+          <p className="text-sm text-zinc-500">
+            Control de unidades, costos, márgenes de contado y reservas
+          </p>
+        </div>
+        <button
+          onClick={() => setModalState({ open: true, vehicle: null, mode: 'edit' })}
+          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-xs font-semibold text-white transition-colors cursor-pointer shadow-md shadow-[#DC2626]/20"
+        >
+          <Plus className="w-4 h-4" />
+          Agregar Unidad
+        </button>
+      </div>
+
+      {/* Filters & Search */}
+      <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
+        <div className="flex items-center gap-1.5 overflow-x-auto pb-1 md:pb-0">
+          {(
+            [
+              { id: 'todos', label: 'Todos' },
+              { id: 'disponible', label: 'Disponibles' },
+              { id: 'senado', label: 'Señado / Reservado' },
+              { id: 'vendido', label: 'Vendido / Financiado' },
+            ] as const
+          ).map((tab) => (
+            <button
+              key={tab.id}
+              onClick={() => setFilter(tab.id)}
+              className={`px-3.5 py-2 rounded-xl text-xs font-medium whitespace-nowrap transition-all cursor-pointer border ${
+                filter === tab.id
+                  ? 'bg-[#DC2626] text-white border-[#DC2626] shadow-sm'
+                  : 'bg-white text-zinc-600 border-zinc-200 hover:text-zinc-900 hover:bg-zinc-50'
+              }`}
+            >
+              {tab.label}{' '}
+              <span className="ml-1 opacity-75">({counts[tab.id]})</span>
+            </button>
+          ))}
+        </div>
+
+        <div className="relative w-full md:w-72">
+          <Search className="w-4 h-4 text-zinc-400 absolute left-3.5 top-1/2 -translate-y-1/2" />
+          <input
+            type="text"
+            value={search}
+            onChange={(e) => setSearch(e.target.value)}
+            placeholder="Buscar modelo, año, interesado..."
+            className="w-full bg-white border border-zinc-200 rounded-xl pl-10 pr-4 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:border-[#DC2626]"
+          />
+        </div>
+      </div>
+
+      {/* Vehicle Grid */}
+      {filtered.length === 0 ? (
+        <div className="bg-white border border-zinc-200 rounded-2xl py-16 text-center shadow-xs">
+          <Bike className="w-10 h-10 text-zinc-400 mx-auto mb-3" />
+          <p className="text-sm font-medium text-zinc-900">
+            No se encontraron vehículos con ese filtro
+          </p>
+          <p className="text-xs text-zinc-500 mt-1">
+            Probá cambiando el estado o agregá una nueva unidad al stock.
+          </p>
+        </div>
+      ) : (
+        <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+          {filtered.map((v) => {
+            const ganancia = v.precioContado - v.costo;
+            return (
+              <div
+                key={v.id}
+                className="bg-white border border-zinc-200 rounded-2xl overflow-hidden flex flex-col justify-between hover:border-zinc-300 hover:shadow-md transition-all shadow-xs"
+              >
+                <div>
+                  {/* Image Header */}
+                  <div className="relative aspect-[16/10] bg-zinc-100 overflow-hidden">
+                    {v.fotos.length > 0 ? (
+                      <img
+                        src={v.fotos[0]}
+                        alt={v.nombre}
+                        className="w-full h-full object-cover"
+                      />
+                    ) : (
+                      <div className="w-full h-full flex flex-col items-center justify-center text-zinc-400">
+                        <Bike className="w-12 h-12 mb-1" />
+                        <span className="text-[11px]">Sin foto cargada</span>
+                      </div>
+                    )}
+                    <div className="absolute top-3 left-3">
+                      {getStatusBadge(v.estado)}
+                    </div>
+                    <div className="absolute top-3 right-3 px-2 py-0.5 rounded-md bg-white/90 backdrop-blur-md text-[11px] font-semibold text-zinc-900 border border-zinc-200 shadow-xs">
+                      {v.anio}
+                    </div>
+                  </div>
+
+                  {/* Body */}
+                  <div className="p-4 space-y-3">
+                    <div>
+                      <h3 className="text-base font-bold text-zinc-900 leading-snug">
+                        {v.nombre}
+                      </h3>
+                      <p className="text-xs text-zinc-500 mt-0.5">
+                        {v.modelo}
+                        {v.kilometraje ? ` • ${v.kilometraje}` : ''}
+                      </p>
+                      {v.detalles && (
+                        <p className="text-xs text-zinc-600 mt-2 line-clamp-2">
+                          {v.detalles}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Financials */}
+                    <div className="rounded-xl bg-zinc-50 border border-zinc-200 p-3 space-y-1.5 text-xs">
+                      <div className="flex items-center justify-between">
+                        <span className="text-zinc-500">Precio Contado:</span>
+                        <span className="font-bold text-sm text-zinc-900">
+                          {formatARS(v.precioContado)}
+                        </span>
+                      </div>
+                      <div className="flex items-center justify-between">
+                        <span className="text-zinc-500">Costo / Inversión:</span>
+                        <span className="text-zinc-700">{formatARS(v.costo)}</span>
+                      </div>
+                      <div className="flex items-center justify-between pt-1.5 border-t border-zinc-200">
+                        <span className="text-zinc-500">Ganancia Contado:</span>
+                        <span
+                          className={`font-semibold ${
+                            ganancia >= 0 ? 'text-emerald-600' : 'text-rose-600'
+                          }`}
+                        >
+                          {formatARS(ganancia)}
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Reservation info */}
+                    {v.estado === 'senado' && v.reserva && (
+                      <div className="rounded-xl bg-amber-50 border border-amber-200 p-3 text-xs space-y-1">
+                        <div className="font-semibold text-amber-900">
+                          Reservado por: {v.reserva.interesado}
+                        </div>
+                        <div className="text-amber-700 flex items-center justify-between">
+                          <span>Seña: {formatARS(v.reserva.montoSena)}</span>
+                          <span>{formatDateAR(v.reserva.fecha)}</span>
+                        </div>
+                        {v.reserva.observaciones && (
+                          <p className="text-[11px] text-amber-700">
+                            {v.reserva.observaciones}
+                          </p>
+                        )}
+                      </div>
+                    )}
+                  </div>
+                </div>
+
+                {/* Actions */}
+                <div className="px-4 pb-4 pt-1 flex flex-wrap items-center gap-2">
+                  {v.estado !== 'vendido' ? (
+                    <>
+                      <button
+                        onClick={() => onSellVehicle(v)}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold transition-colors cursor-pointer"
+                      >
+                        <ShoppingBag className="w-3.5 h-3.5" />
+                        Vender
+                      </button>
+                      <button
+                        onClick={() => onQuoteVehicle(v)}
+                        className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-xs font-medium text-zinc-800 transition-colors cursor-pointer"
+                        title="Cotizar financiación"
+                      >
+                        <Calculator className="w-3.5 h-3.5" />
+                        Cotizar
+                      </button>
+                      {v.estado === 'disponible' && (
+                        <button
+                          onClick={() =>
+                            setModalState({ open: true, vehicle: v, mode: 'reserve' })
+                          }
+                          className="p-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-700 transition-colors cursor-pointer"
+                          title="Registrar Seña / Reserva"
+                        >
+                          <Bookmark className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </>
+                  ) : (
+                    v.operacionId && (
+                      <button
+                        onClick={() => onViewOperation(v.operacionId!)}
+                        className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-xs font-medium text-zinc-800 transition-colors cursor-pointer"
+                      >
+                        <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
+                        Ver Operación / Cliente
+                      </button>
+                    )
+                  )}
+
+                  <button
+                    onClick={() =>
+                      setModalState({ open: true, vehicle: v, mode: 'edit' })
+                    }
+                    className="p-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-zinc-600 hover:text-zinc-900 transition-colors cursor-pointer"
+                    title="Editar unidad"
+                  >
+                    <Edit3 className="w-3.5 h-3.5" />
+                  </button>
+
+                  {v.estado !== 'vendido' && (
+                    <button
+                      onClick={() => {
+                        if (confirm(`¿Eliminar "${v.nombre}" del catálogo?`)) {
+                          onDeleteVehicle(v.id);
+                        }
+                      }}
+                      className="p-2 rounded-xl bg-zinc-100 hover:bg-rose-50 border border-zinc-200 hover:border-rose-200 text-zinc-500 hover:text-rose-600 transition-colors cursor-pointer"
+                      title="Eliminar unidad"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  )}
+                </div>
+              </div>
+            );
+          })}
+        </div>
+      )}
+
+      {modalState.open && (
+        <VehicleModal
+          vehicle={modalState.vehicle}
+          initialMode={modalState.mode}
+          onClose={() => setModalState({ open: false })}
+          onSave={onSaveVehicle}
+        />
+      )}
+    </div>
+  );
+};

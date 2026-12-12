@@ -1,0 +1,96 @@
+export type VehicleStatus = 'disponible' | 'senado' | 'vendido';
+
+export interface VehicleReservation {
+  interesado: string;
+  telefono?: string;
+  montoSena: number;
+  fecha: string; // YYYY-MM-DD
+  observaciones?: string;
+}
+
+export interface Vehicle {
+  id: string;
+  nombre: string;
+  modelo: string;
+  anio: number;
+  kilometraje?: string;
+  detalles: string;
+  fotos: string[]; // Base64 compressed or local asset URLs
+  costo: number; // Inversión / costo
+  precioContado: number; // Precio de venta contado
+  estado: VehicleStatus;
+  reserva?: VehicleReservation;
+  operacionId?: string;
+  clienteId?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type InstallmentStatus = 'pendiente' | 'abonada' | 'adelantada';
+
+export type PaymentMethod =
+  | 'Efectivo'
+  | 'Transferencia'
+  | 'Mercado Pago'
+  | 'Tarjeta Débito'
+  | 'Tarjeta Crédito'
+  | 'Otro';
+
+export interface Installment {
+  numero: number;
+  monto: number;
+  fechaVencimiento: string; // YYYY-MM-DD
+  estado: InstallmentStatus;
+  fechaPagoReal?: string; // YYYY-MM-DD
+  metodoPago?: PaymentMethod;
+  reciboNumero?: number;
+  notas?: string;
+}
+
+export interface ClientOperation {
+  id: string;
+  // Datos del cliente
+  clienteNombre: string;
+  clienteDni: string;
+  clienteTelefono: string;
+  clienteDomicilio: string;
+  observacionesLegales: string;
+
+  // Unidad vinculada
+  vehiculoId: string;
+  vehiculoNombre: string;
+  vehiculoCosto: number; // Para calcular rentabilidad real
+  vehiculoPrecioContado: number;
+
+  // Estructura financiera
+  fechaVenta: string; // YYYY-MM-DD
+  precioTotal: number;
+  entregaInicial: number;
+  saldoFinanciado: number;
+
+  // Plan de cuotas
+  cuotas: Installment[];
+
+  // Metadata
+  createdAt: string;
+  updatedAt: string;
+}
+
+export interface PaymentReceipt {
+  reciboNumero: number;
+  fechaEmision: string; // ISO string or YYYY-MM-DD HH:mm
+  clienteNombre: string;
+  clienteDni: string;
+  clienteTelefono: string;
+  vehiculoNombre: string;
+  concepto: string;
+  montoAbonado: number;
+  metodoPago: PaymentMethod;
+  saldoPendienteActualizado: number;
+  proximoVencimiento: string | null; // YYYY-MM-DD or null if cancelled
+  esAdelantada?: boolean;
+}
+
+export type ClientAccountGroup = 'al_dia' | 'atrasado' | 'cancelado';
+
+export type AppTab = 'dashboard' | 'catalogo' | 'clientes' | 'cotizador';

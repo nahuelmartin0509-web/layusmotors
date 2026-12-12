@@ -1,0 +1,178 @@
+import {
+  ClientAccountGroup,
+  ClientOperation,
+  Installment,
+  Vehicle,
+} from '../types';
+import { diffDaysISO, getTodayISO } from './formatters';
+
+export interface OperationSummary {
+  cuotasTotales: number;
+  cuotasAbonadas: number;
+  montoAbonadoCuotas: number;
+  saldoPendiente: number;
+  proximoVencimiento: string | null;
+  proximaCuota: Installment | null;
+  cuotasVencidas: Installment[];
+  cuotasProximas7Dias: Installment[];
+  grupoEstado: ClientAccountGroup;
+  gananciaContadoEstimada: number;
+  gananciaFinanciadaTotal: number;
+}
+
+export function getOperationSummary(
+  op: ClientOperation,
+  today: string = getTodayISO()
+): OperationSummary {
+  const cuotasTotales = op.cuotas.length;
+  const pagadas = op.cuotas.filter((c) => c.estado === 'abonada' || c.estado === 'adelantada');
+  const pendientes = op.cuotas
+    .filter((c) => c.estado === 'pendiente')
+    .sort((a, b) => a.fechaVencimiento.localeCompare(b.fechaVencimiento));
+
+  const montoAbonadoCuotas = pagadas.reduce((acc, c) => acc + c.monto, 0);
+  const saldoPendiente = pendientes.reduce((acc, c) => acc + c.monto, 0);
+
+  const proximaCuota = pendientes.length > 0 ? pendientes[0] : null;
+  const proximoVencimiento = proximaCuota ? proximaCuota.fechaVencimiento : null;
+
+  const cuotasVencidas = pendientes.filter((c) => diffDaysISO(c.fechaVencimiento, today) < 0);
+  const cuotasProximas7Dias = pendientes.filter((c) => {
+    const diff = diffDaysISO(c.fechaVencimiento, today);
+    return diff >= 0 && diff <= 7;
+  });
+
+  let grupoEstado: ClientAccountGroup = 'al_dia';
+  if (pendientes.length === 0 || saldoPendiente <= 0) {
+    grupoEstado = 'cancelado';
+  } else if (cuotasVencidas.length > 0) {
+    grupoEstado = 'atrasado';
+  }
+
+  const gananciaContadoEstimada = op.vehiculoPrecioContado - op.vehiculoCosto;
+  const totalRealOperacion =
+    op.entregaInicial + op.cuotas.reduce((acc, c) => acc + c.monto, 0);
+  const gananciaFinanciadaTotal = totalRealOperacion - op.vehiculoCosto;
+
+  return {
+    cuotasTotales,
+    cuotasAbonadas: pagadas.length,
+    montoAbonadoCuotas,
+    saldoPendiente,
+    proximoVencimiento,
+    proximaCuota,
+    cuotasVencidas,
+    cuotasProximas7Dias,
+    grupoEstado,
+    gananciaContadoEstimada,
+    gananciaFinanciadaTotal,
+  };
+}
+
+export interface DashboardMetrics {
+  mesActualLabel: string;
+  proyectadoMesActual: number;
+  cobradoMesActual: number;
+  capitalFinanciadoActivo: number;
+  saldoPendienteTotal: number;
+  gananciaContadoTotal: number;
+  gananciaFinanciadaTotal: number;
+  alertasVencidas: Array<{ op: ClientOperation; cuota: Installment; diasAtraso: number }>;
+  alertasProximas: Array<{ op: ClientOperation; cuota: Installment; diasRestantes: number }>;
+  clientesConSaldo: Array<{ op: ClientOperation; summary: OperationSummary }>;
+}
+
+const MESES_ES = [
+  'Enero',
+  'Febrero',
+  'Marzo',
+  'Abril',
+  'Mayo',
+  'Junio',
+  'Julio',
+  'Agosto',
+  'Septiembre',
+  'Octubre',
+  'Noviembre',
+  'Diciembre',
+];
+
+export function computeDashboardMetrics(
+  operations: ClientOperation[],
+  vehicles: Vehicle[],
+  today: string = getTodayISO()
+): DashboardMetrics {
+  const currentYearMonth = today.slice(0, 7); // YYYY-MM
+  const [yr, mo] = currentYearMonth.split('-').map(Number);
+  const mesActualLabel = `${MESES_ES[mo - 1]} ${yr}`;
+
+  let proyectadoMesActual = 0;
+  let cobradoMesActual = 0;
+  let capitalFinanciadoActivo = 0;
+  let saldoPendienteTotal = 0;
+  let gananciaContadoTotal = 0;
+  let gananciaFinanciadaTotal = 0;
+
+  const alertasVencidas: DashboardMetrics['alertasVencidas'] = [];
+  const alertasProximas: DashboardMetrics['alertasProximas'] = [];
+  const clientesConSaldo: DashboardMetrics['clientesConSaldo'] = [];
+
+  for (const op of operations) {
+    const summary = getOperationSummary(op, today);
+
+    if (summary.saldoPendiente > 0) {
+      capitalFinanciadoActivo += op.saldoFinanciado;
+      saldoPendienteTotal += summary.saldoPendiente;
+      clientesConSaldo.push({ op, summary });
+    }
+
+    gananciaContadoTotal += summary.gananciaContadoEstimada;
+    gananciaFinanciadaTotal += summary.gananciaFinanciadaTotal;
+
+    for (const cuota of op.cuotas) {
+      // Proyectado del mes en curso: cuotas cuyo vencimiento cae en YYYY-MM
+      if (cuota.fechaVencimiento.startsWith(currentYearMonth)) {
+        proyectadoMesActual += cuota.monto;
+      }
+
+      // Cobrado efectivamente en el mes en curso: cuotas pagadas (abonada o adelantada) cuya fechaPagoReal cae en YYYY-MM
+      if (
+        (cuota.estado === 'abonada' || cuota.estado === 'adelantada') &&
+        cuota.fechaPagoReal?.startsWith(currentYearMonth)
+      ) {
+        cobradoMesActual += cuota.monto;
+      }
+
+      if (cuota.estado === 'pendiente') {
+        const diff = diffDaysISO(cuota.fechaVencimiento, today);
+        if (diff < 0) {
+          alertasVencidas.push({ op, cuota, diasAtraso: Math.abs(diff) });
+        } else if (diff <= 7) {
+          alertasProximas.push({ op, cuota, diasRestantes: diff });
+        }
+      }
+    }
+  }
+
+  // Also add estimated contado profit from available/reserved vehicles?
+  // Note: "Total de ganancia estimada de contado vs. ganancia total financiada según las operaciones registradas."
+  // Wait — we also show stock potential if helpful, while keeping the primary KPI strictly from registered operations (and we can show stock potential as a subtitle).
+  void vehicles;
+
+  alertasVencidas.sort((a, b) => b.diasAtraso - a.diasAtraso);
+  alertasProximas.sort((a, b) => a.diasRestantes - b.diasRestantes);
+  clientesConSaldo.sort((a, b) => b.summary.saldoPendiente - a.summary.saldoPendiente);
+
+  return {
+    mesActualLabel,
+    proyectadoMesActual,
+    cobradoMesActual,
+    capitalFinanciadoActivo,
+    saldoPendienteTotal,
+    gananciaContadoTotal,
+    gananciaFinanciadaTotal,
+    alertasVencidas,
+    alertasProximas,
+    clientesConSaldo,
+  };
+}

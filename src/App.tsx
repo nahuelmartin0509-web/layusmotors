@@ -1,0 +1,280 @@
+import React, { useEffect, useState } from 'react';
+import { onAuthStateChanged, signOut, User } from 'firebase/auth';
+import { auth, isFirebaseConfigured } from './config/firebase';
+import {
+  deleteVehicle,
+  ensureSeedData,
+  getNextReceiptNumber,
+  resetSeedData,
+  saveOperation,
+  saveVehicle,
+  subscribeOperations,
+  subscribeVehicles,
+} from './services/dataService';
+import {
+  AppTab,
+  ClientOperation,
+  PaymentMethod,
+  PaymentReceipt,
+  Vehicle,
+} from './types';
+import { computeDashboardMetrics, getOperationSummary } from './utils/finance';
+import { LoginScreen } from './components/LoginScreen';
+import { Layout } from './components/Layout';
+import { DashboardView } from './components/DashboardView';
+import { CatalogView } from './components/CatalogView';
+import { ClientsView } from './components/ClientsView';
+import { QuoterView } from './components/QuoterView';
+import { PrefillSaleData } from './components/NewOperationModal';
+
+export function App() {
+  const [user, setUser] = useState<User | null>(null);
+  const [demoAuthenticated, setDemoAuthenticated] = useState<boolean>(() => {
+    return !isFirebaseConfigured && localStorage.getItem('layus_demo_auth') === 'true';
+  });
+  const [authLoading, setAuthLoading] = useState<boolean>(isFirebaseConfigured);
+
+  const [vehicles, setVehicles] = useState<Vehicle[]>([]);
+  const [operations, setOperations] = useState<ClientOperation[]>([]);
+  const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
+  const [selectedOperationId, setSelectedOperationId] = useState<string | null>(
+    'op-perez-fabricio'
+  );
+  const [quoteVehicle, setQuoteVehicle] = useState<Vehicle | null>(null);
+  const [prefillSale, setPrefillSale] = useState<PrefillSaleData | null>(null);
+
+  useEffect(() => {
+    if (!isFirebaseConfigured || !auth) {
+      setAuthLoading(false);
+      return;
+    }
+    const unsub = onAuthStateChanged(auth, (u) => {
+      setUser(u);
+      setAuthLoading(false);
+    });
+    return unsub;
+  }, []);
+
+  const isAuthenticated = isFirebaseConfigured ? Boolean(user) : demoAuthenticated;
+
+  useEffect(() => {
+    if (!isAuthenticated) return;
+
+    let unsubV: (() => void) | undefined;
+    let unsubO: (() => void) | undefined;
+
+    ensureSeedData().then(() => {
+      unsubV = subscribeVehicles(setVehicles);
+      unsubO = subscribeOperations(setOperations);
+    });
+
+    return () => {
+      unsubV?.();
+      unsubO?.();
+    };
+  }, [isAuthenticated]);
+
+  const handleDemoLogin = () => {
+    localStorage.setItem('layus_demo_auth', 'true');
+    setDemoAuthenticated(true);
+  };
+
+  const handleLogout = async () => {
+    if (isFirebaseConfigured && auth) {
+      await signOut(auth);
+    } else {
+      localStorage.removeItem('layus_demo_auth');
+      setDemoAuthenticated(false);
+    }
+  };
+
+  const handleResetDemo = async () => {
+    if (
+      confirm(
+        '¿Restaurar los datos iniciales de prueba (4 vehículos del catálogo + operación de Fabricio Perez)?'
+      )
+    ) {
+      await resetSeedData();
+      setSelectedOperationId('op-perez-fabricio');
+    }
+  };
+
+  const handleCreateOperation = async (
+    op: ClientOperation,
+    emitInitialReceipt: boolean,
+    initialMethod: PaymentMethod
+  ): Promise<PaymentReceipt | null> => {
+    await saveOperation(op);
+
+    // Lock / mark catalog vehicle as Vendido / Financiado
+    const catalogVehicle = vehicles.find((v) => v.id === op.vehiculoId);
+    if (catalogVehicle) {
+      await saveVehicle({
+        ...catalogVehicle,
+        estado: 'vendido',
+        operacionId: op.id,
+        clienteId: op.id,
+        reserva: undefined,
+      });
+    }
+
+    if (emitInitialReceipt && op.entregaInicial > 0) {
+      const reciboNumero = await getNextReceiptNumber();
+      const summary = getOperationSummary(op);
+      return {
+        reciboNumero,
+        fechaEmision: new Date().toISOString(),
+        clienteNombre: op.clienteNombre,
+        clienteDni: op.clienteDni,
+        clienteTelefono: op.clienteTelefono,
+        vehiculoNombre: op.vehiculoNombre,
+        concepto: 'Entrega Inicial / Anticipo',
+        montoAbonado: op.entregaInicial,
+        metodoPago: initialMethod,
+        saldoPendienteActualizado: summary.saldoPendiente,
+        proximoVencimiento: summary.proximoVencimiento,
+      };
+    }
+    return null;
+  };
+
+  const handleApprovePayment = async (
+    operation: ClientOperation,
+    installmentNumber: number,
+    params: {
+      fechaPagoReal: string;
+      metodoPago: PaymentMethod;
+      esAdelantada: boolean;
+      notas: string;
+    }
+  ): Promise<PaymentReceipt> => {
+    const reciboNumero = await getNextReceiptNumber();
+    const updatedCuotas = operation.cuotas.map((c) => {
+      if (c.numero !== installmentNumber) return c;
+      return {
+        ...c,
+        estado: params.esAdelantada ? ('adelantada' as const) : ('abonada' as const),
+        fechaPagoReal: params.fechaPagoReal,
+        metodoPago: params.metodoPago,
+        reciboNumero,
+        notas: params.notas || c.notas,
+      };
+    });
+
+    const updatedOp: ClientOperation = {
+      ...operation,
+      cuotas: updatedCuotas,
+    };
+
+    await saveOperation(updatedOp);
+
+    const summary = getOperationSummary(updatedOp);
+    const paidCuota = updatedCuotas.find((c) => c.numero === installmentNumber)!;
+
+    return {
+      reciboNumero,
+      fechaEmision: new Date().toISOString(),
+      clienteNombre: updatedOp.clienteNombre,
+      clienteDni: updatedOp.clienteDni,
+      clienteTelefono: updatedOp.clienteTelefono,
+      vehiculoNombre: updatedOp.vehiculoNombre,
+      concepto: `Cuota ${installmentNumber}/${updatedOp.cuotas.length}${
+        params.esAdelantada ? ' (Adelantada)' : ''
+      }`,
+      montoAbonado: paidCuota.monto,
+      metodoPago: params.metodoPago,
+      saldoPendienteActualizado: summary.saldoPendiente,
+      proximoVencimiento: summary.proximoVencimiento,
+      esAdelantada: params.esAdelantada,
+    };
+  };
+
+  const handleUpdateNotes = async (op: ClientOperation, notes: string) => {
+    await saveOperation({ ...op, observacionesLegales: notes });
+  };
+
+  if (authLoading) {
+    return (
+      <div className="min-h-screen bg-[#0A0A0B] flex items-center justify-center text-sm text-[#A1A1AA]">
+        Cargando Layus Motors...
+      </div>
+    );
+  }
+
+  if (!isAuthenticated) {
+    return <LoginScreen onDemoLogin={handleDemoLogin} />;
+  }
+
+  const dashboardMetrics = computeDashboardMetrics(operations, vehicles);
+  const alertCount =
+    dashboardMetrics.alertasVencidas.length + dashboardMetrics.alertasProximas.length;
+
+  return (
+    <Layout
+      activeTab={activeTab}
+      onTabChange={setActiveTab}
+      onLogout={handleLogout}
+      onResetDemo={handleResetDemo}
+      alertCount={alertCount}
+    >
+      {activeTab === 'dashboard' && (
+        <DashboardView
+          operations={operations}
+          vehicles={vehicles}
+          onSelectOperation={(opId) => {
+            setSelectedOperationId(opId);
+            setActiveTab('clientes');
+          }}
+          onNavigateTab={(tab) => setActiveTab(tab)}
+        />
+      )}
+
+      {activeTab === 'catalogo' && (
+        <CatalogView
+          vehicles={vehicles}
+          onSaveVehicle={saveVehicle}
+          onDeleteVehicle={deleteVehicle}
+          onQuoteVehicle={(v) => {
+            setQuoteVehicle(v);
+            setActiveTab('cotizador');
+          }}
+          onSellVehicle={(v) => {
+            setPrefillSale({ vehicle: v });
+            setActiveTab('clientes');
+          }}
+          onViewOperation={(opId) => {
+            setSelectedOperationId(opId);
+            setActiveTab('clientes');
+          }}
+        />
+      )}
+
+      {activeTab === 'clientes' && (
+        <ClientsView
+          operations={operations}
+          vehicles={vehicles}
+          selectedOperationId={selectedOperationId}
+          onSelectOperation={setSelectedOperationId}
+          prefillSale={prefillSale}
+          onClearPrefillSale={() => setPrefillSale(null)}
+          onCreateOperation={handleCreateOperation}
+          onApprovePayment={handleApprovePayment}
+          onUpdateNotes={handleUpdateNotes}
+        />
+      )}
+
+      {activeTab === 'cotizador' && (
+        <QuoterView
+          vehicles={vehicles}
+          preselectedVehicle={quoteVehicle}
+          onConvertToSale={(prefill) => {
+            setPrefillSale(prefill);
+            setActiveTab('clientes');
+          }}
+        />
+      )}
+    </Layout>
+  );
+}
+
+export default App;
