@@ -52,6 +52,7 @@ interface ClientsViewProps {
     }
   ) => Promise<PaymentReceipt>;
   onUpdateNotes: (operation: ClientOperation, notes: string) => Promise<void>;
+  onUpdateCost: (operation: ClientOperation, newCost: number) => Promise<void>;
 }
 
 type GroupFilter = 'todos' | ClientAccountGroup;
@@ -66,6 +67,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   onCreateOperation,
   onApprovePayment,
   onUpdateNotes,
+  onUpdateCost,
 }) => {
   const [groupFilter, setGroupFilter] = useState<GroupFilter>('todos');
   const [search, setSearch] = useState('');
@@ -76,6 +78,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   } | null>(null);
   const [activeReceipt, setActiveReceipt] = useState<PaymentReceipt | null>(null);
   const [editingNotes, setEditingNotes] = useState<string | null>(null);
+  const [editingCost, setEditingCost] = useState<string | null>(null);
 
   const enriched = useMemo(
     () =>
@@ -409,6 +412,11 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     <span className="text-sm font-bold text-emerald-600">
                       {formatARS(selectedItem.op.entregaInicial)}
                     </span>
+                    {selectedItem.op.permuta && (
+                      <span className="text-[10px] text-zinc-500 block mt-0.5">
+                        Incl. permuta {formatARS(selectedItem.op.permuta.valorToma)}
+                      </span>
+                    )}
                   </div>
                   <div className="bg-zinc-50 border border-zinc-200 rounded-xl p-3">
                     <span className="text-[10px] text-zinc-500 block">
@@ -426,6 +434,113 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                       {formatDateAR(selectedItem.summary.proximoVencimiento)}
                     </span>
                   </div>
+                </div>
+
+                {/* Permuta Detail if present */}
+                {selectedItem.op.permuta && (
+                  <div className="rounded-xl bg-blue-50 border border-blue-200 px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
+                    <span className="text-blue-900">
+                      <strong>Permuta recibida:</strong> {selectedItem.op.permuta.descripcion} (
+                      {formatARS(selectedItem.op.permuta.valorToma)})
+                    </span>
+                    {selectedItem.op.permuta.agregadoAlStock && (
+                      <span className="px-2 py-0.5 rounded-md bg-white border border-blue-200 text-[10px] font-semibold text-blue-700">
+                        Sumado al Catálogo
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                {/* Capital Recovery Progress Bar & Editable Cost */}
+                <div className="rounded-xl bg-zinc-50 border border-zinc-200 p-3.5 space-y-2">
+                  <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+                    <span className="font-semibold text-zinc-800">
+                      Recuperación de Capital (Costo Total:{' '}
+                      {editingCost === null ? (
+                        <>
+                          {formatARS(selectedItem.summary.costoTotal)}{' '}
+                          <button
+                            onClick={() =>
+                              setEditingCost(String(selectedItem.summary.costoTotal))
+                            }
+                            className="ml-1 text-[11px] text-[#DC2626] font-medium hover:underline cursor-pointer"
+                          >
+                            Editar costo
+                          </button>
+                        </>
+                      ) : (
+                        <span className="inline-flex items-center gap-1.5 ml-1">
+                          <input
+                            type="number"
+                            min={0}
+                            value={editingCost}
+                            onChange={(e) => setEditingCost(e.target.value)}
+                            className="w-28 bg-white border border-zinc-300 rounded-md px-2 py-0.5 text-xs text-zinc-900"
+                          />
+                          <button
+                            onClick={async () => {
+                              await onUpdateCost(
+                                selectedItem.op,
+                                Number(editingCost) || 0
+                              );
+                              setEditingCost(null);
+                            }}
+                            className="text-[11px] text-emerald-600 font-semibold hover:underline cursor-pointer"
+                          >
+                            Guardar
+                          </button>
+                          <button
+                            onClick={() => setEditingCost(null)}
+                            className="text-[11px] text-zinc-500 hover:underline cursor-pointer"
+                          >
+                            Cancelar
+                          </button>
+                        </span>
+                      )}
+                      )
+                    </span>
+                    <span
+                      className={`font-bold ${
+                        selectedItem.summary.capital100Recuperado
+                          ? 'text-emerald-600'
+                          : 'text-blue-700'
+                      }`}
+                    >
+                      {selectedItem.summary.porcentajeRecuperado}%
+                    </span>
+                  </div>
+
+                  <div className="w-full h-2 bg-zinc-200 rounded-full overflow-hidden">
+                    <div
+                      className={`h-full rounded-full transition-all duration-500 ${
+                        selectedItem.summary.capital100Recuperado
+                          ? 'bg-emerald-500'
+                          : 'bg-blue-600'
+                      }`}
+                      style={{
+                        width: `${selectedItem.summary.porcentajeRecuperado}%`,
+                      }}
+                    />
+                  </div>
+
+                  <p className="text-[11px] text-zinc-600">
+                    {selectedItem.summary.capital100Recuperado ? (
+                      <span className="font-semibold text-emerald-700">
+                        Capital 100% recuperado ({formatARS(selectedItem.summary.capitalRecuperadoReal)} /{' '}
+                        {formatARS(selectedItem.summary.costoTotal)}). Todo ingreso adicional es Ganancia Neta.
+                      </span>
+                    ) : (
+                      <>
+                        Capital recuperado:{' '}
+                        <strong>{formatARS(selectedItem.summary.capitalRecuperadoReal)}</strong> /{' '}
+                        {formatARS(selectedItem.summary.costoTotal)} — Faltan{' '}
+                        <strong className="text-blue-700">
+                          {formatARS(selectedItem.summary.capitalFaltanteReal)}
+                        </strong>{' '}
+                        para empezar a ver ganancia.
+                      </>
+                    )}
+                  </p>
                 </div>
               </div>
 
@@ -450,6 +565,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                       selectedItem.summary.cuotasVencidas.some(
                         (v) => v.numero === cuota.numero
                       );
+                    const breakdown = selectedItem.summary.desglosePorCuota[cuota.numero];
 
                     return (
                       <div
@@ -499,6 +615,22 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                               {cuota.estado === 'pendiente' && !isOverdue && (
                                 <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-medium bg-zinc-100 text-zinc-700">
                                   <Clock className="w-3 h-3" /> Pendiente
+                                </span>
+                              )}
+                              {breakdown?.tipo === 'recuperacion' && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                                  🔵 Recuperación
+                                </span>
+                              )}
+                              {breakdown?.tipo === 'mixta' && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                                  🟡 Punto de Equilibrio ({formatARS(breakdown.montoRecuperacion)} Recup. /{' '}
+                                  {formatARS(breakdown.montoGanancia)} Ganancia)
+                                </span>
+                              )}
+                              {breakdown?.tipo === 'ganancia' && (
+                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                  🟢 Ganancia Neta
                                 </span>
                               )}
                             </div>

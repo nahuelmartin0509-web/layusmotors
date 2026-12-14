@@ -47,6 +47,22 @@ export interface Installment {
   notas?: string;
 }
 
+export interface TradeInPermuta {
+  descripcion: string;
+  valorToma: number;
+  agregadoAlStock?: boolean;
+  vehiculoStockId?: string;
+}
+
+export type InstallmentCapitalType = 'recuperacion' | 'mixta' | 'ganancia';
+
+export interface InstallmentBreakdown {
+  tipo: InstallmentCapitalType;
+  montoRecuperacion: number;
+  montoGanancia: number;
+  capitalRestanteDespues: number;
+}
+
 export interface ClientOperation {
   id: string;
   // Datos del cliente
@@ -59,13 +75,15 @@ export interface ClientOperation {
   // Unidad vinculada
   vehiculoId: string;
   vehiculoNombre: string;
-  vehiculoCosto: number; // Para calcular rentabilidad real
+  vehiculoCosto: number; // Costo total (compra + gastos/papeles)
   vehiculoPrecioContado: number;
 
   // Estructura financiera
   fechaVenta: string; // YYYY-MM-DD
   precioTotal: number;
-  entregaInicial: number;
+  entregaInicial: number; // Entrega inicial total (efectivo + permuta)
+  entregaEfectivo?: number;
+  permuta?: TradeInPermuta;
   saldoFinanciado: number;
 
   // Plan de cuotas

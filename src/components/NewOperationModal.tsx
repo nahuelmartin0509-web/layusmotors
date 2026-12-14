@@ -1,5 +1,5 @@
 import React, { useState, useMemo } from 'react';
-import { X, Plus, Trash2, Calendar, Layers } from 'lucide-react';
+import { X, Plus, Trash2, Calendar, Layers, Repeat, TrendingUp } from 'lucide-react';
 import {
   ClientOperation,
   Installment,
@@ -42,7 +42,9 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
     initialVeh?.id || 'manual'
   );
   const [manualVehicleName, setManualVehicleName] = useState('');
-  const [manualVehicleCost, setManualVehicleCost] = useState('0');
+  const [costoTotal, setCostoTotal] = useState<string>(
+    initialVeh ? String(initialVeh.costo) : '0'
+  );
 
   const [clienteNombre, setClienteNombre] = useState('');
   const [clienteDni, setClienteDni] = useState('');
@@ -58,9 +60,15 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
         ? String(initialVeh.precioContado)
         : ''
   );
-  const [entregaInicial, setEntregaInicial] = useState<string>(
+
+  // Entrega inicial: Efectivo + Permuta
+  const [entregaEfectivo, setEntregaEfectivo] = useState<string>(
     prefill?.entregaInicial !== undefined ? String(prefill.entregaInicial) : '0'
   );
+  const [hasPermuta, setHasPermuta] = useState(false);
+  const [permutaDescripcion, setPermutaDescripcion] = useState('');
+  const [permutaValor, setPermutaValor] = useState<string>('0');
+  const [permutaAlStock, setPermutaAlStock] = useState(true);
 
   const [planMode, setPlanMode] = useState<'iguales' | 'personalizado'>(
     prefill?.cuotas && prefill.cuotas.length > 0 ? 'personalizado' : 'iguales'
@@ -99,17 +107,22 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
     const v = vehicles.find((item) => item.id === id);
     if (v) {
       setPrecioTotal(String(v.precioContado));
+      setCostoTotal(String(v.costo));
       if (v.estado === 'senado' && v.reserva) {
         setClienteNombre(v.reserva.interesado);
         setClienteTelefono(v.reserva.telefono || '');
-        setEntregaInicial(String(v.reserva.montoSena));
+        setEntregaEfectivo(String(v.reserva.montoSena));
       }
     }
   };
 
-  const precioTotalNum = Number(precioTotal) || 0;
-  const entregaNum = Number(entregaInicial) || 0;
-  const saldoBase = Math.max(0, precioTotalNum - entregaNum);
+  const costoTotalNum = Math.max(0, Number(costoTotal) || 0);
+  const precioTotalNum = Math.max(0, Number(precioTotal) || 0);
+  const efectivoNum = Math.max(0, Number(entregaEfectivo) || 0);
+  const permutaNum = hasPermuta ? Math.max(0, Number(permutaValor) || 0) : 0;
+  const entregaTotalNum = efectivoNum + permutaNum;
+
+  const saldoBase = Math.max(0, precioTotalNum - entregaTotalNum);
   const recargoNum = Number(recargoPorcentaje) || 0;
   const saldoConRecargo = Math.round(saldoBase * (1 + recargoNum / 100));
 
@@ -129,6 +142,7 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
     planMode === 'iguales' ? generatedEqualCuotas : customCuotas;
 
   const sumaCuotas = activeCuotas.reduce((acc, c) => acc + c.monto, 0);
+  const faltaRecuperarCapital = Math.max(0, costoTotalNum - entregaTotalNum);
 
   const switchToCustomFromEqual = () => {
     setCustomCuotas(generatedEqualCuotas);
@@ -182,6 +196,10 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
       setError('Ingresá un precio total válido.');
       return;
     }
+    if (hasPermuta && (!permutaDescripcion.trim() || permutaNum <= 0)) {
+      setError('Completá la descripción y valor de toma de la permuta.');
+      return;
+    }
     if (saldoBase > 0 && activeCuotas.length === 0) {
       setError('Debe haber al menos 1 cuota para el saldo financiado.');
       return;
@@ -197,6 +215,9 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
           ? []
           : activeCuotas.map((c, i) => ({ ...c, numero: i + 1 }));
 
+      const stockPermutaId =
+        hasPermuta && permutaAlStock ? `veh-permuta-${Date.now()}` : undefined;
+
       const operation: ClientOperation = {
         id: opId,
         clienteNombre: clienteNombre.trim().toUpperCase(),
@@ -208,15 +229,22 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
         vehiculoNombre: selectedVehicle
           ? selectedVehicle.nombre
           : manualVehicleName.trim().toUpperCase(),
-        vehiculoCosto: selectedVehicle
-          ? selectedVehicle.costo
-          : Number(manualVehicleCost) || 0,
+        vehiculoCosto: costoTotalNum,
         vehiculoPrecioContado: selectedVehicle
           ? selectedVehicle.precioContado
           : precioTotalNum,
         fechaVenta,
-        precioTotal: entregaNum + sumaCuotas,
-        entregaInicial: entregaNum,
+        precioTotal: entregaTotalNum + sumaCuotas,
+        entregaInicial: entregaTotalNum,
+        entregaEfectivo: efectivoNum,
+        permuta: hasPermuta
+          ? {
+              descripcion: permutaDescripcion.trim().toUpperCase(),
+              valorToma: permutaNum,
+              agregadoAlStock: permutaAlStock,
+              vehiculoStockId: stockPermutaId,
+            }
+          : undefined,
         saldoFinanciado: sumaCuotas,
         cuotas: finalCuotas,
         createdAt: now,
@@ -225,7 +253,7 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
 
       await onCreateOperation(
         operation,
-        emitInitialReceipt && entregaNum > 0,
+        emitInitialReceipt && entregaTotalNum > 0,
         initialMethod
       );
       onClose();
@@ -245,7 +273,7 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
               Nueva Operación / Venta Financiada
             </h2>
             <p className="text-xs text-zinc-500">
-              Vinculá una unidad del stock y generá un plan de cuotas flexible
+              Soporte para Permutas, Costo Total y Punto de Equilibrio automático
             </p>
           </div>
           <button
@@ -257,13 +285,16 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
         </div>
 
         <form onSubmit={handleSubmit} className="p-6 space-y-6 max-h-[82vh] overflow-y-auto">
-          {/* 1. Unidad */}
+          {/* 1. Unidad y Costo Total */}
           <div className="space-y-3">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-[#DC2626]">
-              1. Unidad del Catálogo
+              1. Unidad del Catálogo y Costo Total
             </h3>
-            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div className="sm:col-span-2">
+                <label className="block text-[11px] text-zinc-600 mb-1">
+                  Vehículo vendido
+                </label>
                 <select
                   value={selectedVehicleId}
                   onChange={(e) => handleVehicleSelect(e.target.value)}
@@ -278,23 +309,28 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
                   <option value="manual">+ Cargar unidad manual (fuera de stock)</option>
                 </select>
               </div>
+              <div>
+                <label className="block text-[11px] text-zinc-600 mb-1">
+                  Costo Total (Compra + Gastos $)
+                </label>
+                <input
+                  type="number"
+                  min={0}
+                  value={costoTotal}
+                  onChange={(e) => setCostoTotal(e.target.value)}
+                  className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-zinc-900 focus:outline-none focus:border-[#DC2626]"
+                />
+              </div>
               {selectedVehicleId === 'manual' && (
-                <>
+                <div className="sm:col-span-3">
                   <input
                     type="text"
-                    placeholder="Nombre de la unidad"
+                    placeholder="Nombre / Modelo de la unidad vendida"
                     value={manualVehicleName}
                     onChange={(e) => setManualVehicleName(e.target.value)}
-                    className="bg-zinc-50 border border-zinc-200 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900"
+                    className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900"
                   />
-                  <input
-                    type="number"
-                    placeholder="Costo inversión ($)"
-                    value={manualVehicleCost}
-                    onChange={(e) => setManualVehicleCost(e.target.value)}
-                    className="bg-zinc-50 border border-zinc-200 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900"
-                  />
-                </>
+                </div>
               )}
             </div>
           </div>
@@ -369,10 +405,10 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
             </div>
           </div>
 
-          {/* 3. Estructura Financiera */}
+          {/* 3. Estructura Financiera + Permuta */}
           <div className="space-y-3 pt-2 border-t border-zinc-200">
             <h3 className="text-xs font-semibold uppercase tracking-wider text-[#DC2626]">
-              3. Estructura Financiera y Plan de Cuotas
+              3. Entrega Inicial, Permuta y Plan de Cuotas
             </h3>
             <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
               <div>
@@ -401,19 +437,79 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
               </div>
               <div>
                 <label className="block text-[11px] text-zinc-600 mb-1">
-                  Entrega Inicial ($)
+                  Entrega Efectivo / Transf. ($)
                 </label>
                 <input
                   type="number"
                   min={0}
-                  value={entregaInicial}
-                  onChange={(e) => setEntregaInicial(e.target.value)}
+                  value={entregaEfectivo}
+                  onChange={(e) => setEntregaEfectivo(e.target.value)}
                   className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3 py-2 text-xs text-zinc-900"
                 />
               </div>
             </div>
 
-            {entregaNum > 0 && (
+            {/* Permuta Box */}
+            <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 space-y-3">
+              <label className="flex items-center justify-between cursor-pointer">
+                <span className="flex items-center gap-2 text-xs font-semibold text-zinc-800">
+                  <Repeat className="w-4 h-4 text-[#DC2626]" />
+                  ¿Recibe vehículo en parte de pago (Permuta)?
+                </span>
+                <input
+                  type="checkbox"
+                  checked={hasPermuta}
+                  onChange={(e) => setHasPermuta(e.target.checked)}
+                  className="accent-[#DC2626] w-4 h-4"
+                />
+              </label>
+
+              {hasPermuta && (
+                <div className="space-y-3 pt-2 border-t border-zinc-200">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+                    <div className="sm:col-span-2">
+                      <label className="block text-[11px] text-zinc-600 mb-1">
+                        Modelo / Descripción del vehículo recibido *
+                      </label>
+                      <input
+                        type="text"
+                        value={permutaDescripcion}
+                        onChange={(e) => setPermutaDescripcion(e.target.value)}
+                        placeholder="Ej: Honda Wave 110cc 2021 - Buen estado"
+                        className="w-full bg-white border border-zinc-200 rounded-lg px-3 py-2 text-xs text-zinc-900"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] text-zinc-600 mb-1">
+                        Valor de toma ($) *
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={permutaValor}
+                        onChange={(e) => setPermutaValor(e.target.value)}
+                        className="w-full bg-white border border-zinc-200 rounded-lg px-3 py-2 text-xs font-semibold text-zinc-900"
+                      />
+                    </div>
+                  </div>
+                  <label className="flex items-center gap-2 text-xs text-zinc-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={permutaAlStock}
+                      onChange={(e) => setPermutaAlStock(e.target.checked)}
+                      className="accent-emerald-600"
+                    />
+                    <span>
+                      Sumar vehículo tomado en parte de pago al Stock/Catálogo como{' '}
+                      <strong className="text-emerald-700">Disponible</strong> (Costo inicial:{' '}
+                      {formatARS(permutaNum)})
+                    </span>
+                  </label>
+                </div>
+              )}
+            </div>
+
+            {entregaTotalNum > 0 && (
               <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-emerald-50 border border-emerald-200 px-4 py-2.5 text-xs">
                 <label className="flex items-center gap-2 cursor-pointer text-emerald-900">
                   <input
@@ -422,7 +518,9 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
                     onChange={(e) => setEmitInitialReceipt(e.target.checked)}
                     className="accent-emerald-600"
                   />
-                  <span>Emitir comprobante oficial por la Entrega Inicial</span>
+                  <span>
+                    Emitir comprobante por Entrega Inicial Total ({formatARS(entregaTotalNum)})
+                  </span>
                 </label>
                 {emitInitialReceipt && (
                   <select
@@ -561,26 +659,51 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
             )}
 
             {/* Summary Bar */}
-            <div className="rounded-xl bg-zinc-50 border border-zinc-200 p-4 grid grid-cols-3 gap-3 text-center">
-              <div>
-                <span className="block text-[11px] text-zinc-500">Entrega Inicial</span>
-                <span className="text-sm font-bold text-zinc-900">
-                  {formatARS(entregaNum)}
-                </span>
+            <div className="rounded-xl bg-zinc-50 border border-zinc-200 p-4 space-y-3">
+              <div className="grid grid-cols-3 gap-3 text-center">
+                <div>
+                  <span className="block text-[11px] text-zinc-500">
+                    Entrega Inicial Total
+                  </span>
+                  <span className="text-sm font-bold text-zinc-900">
+                    {formatARS(entregaTotalNum)}
+                  </span>
+                  {hasPermuta && (
+                    <span className="block text-[10px] text-zinc-500">
+                      ({formatARS(efectivoNum)} + {formatARS(permutaNum)} permuta)
+                    </span>
+                  )}
+                </div>
+                <div>
+                  <span className="block text-[11px] text-zinc-500">
+                    Saldo Financiado ({activeCuotas.length} ctas)
+                  </span>
+                  <span className="text-sm font-bold text-amber-600">
+                    {formatARS(sumaCuotas)}
+                  </span>
+                </div>
+                <div>
+                  <span className="block text-[11px] text-zinc-500">Total Operación</span>
+                  <span className="text-sm font-bold text-emerald-600">
+                    {formatARS(entregaTotalNum + sumaCuotas)}
+                  </span>
+                </div>
               </div>
-              <div>
-                <span className="block text-[11px] text-zinc-500">
-                  Saldo Financiado ({activeCuotas.length} ctas)
+
+              <div className="pt-2.5 border-t border-zinc-200 flex items-center justify-between text-xs">
+                <span className="flex items-center gap-1.5 text-zinc-600">
+                  <TrendingUp className="w-3.5 h-3.5 text-blue-600" />
+                  Capital a recuperar tras entrega inicial:
                 </span>
-                <span className="text-sm font-bold text-amber-600">
-                  {formatARS(sumaCuotas)}
-                </span>
-              </div>
-              <div>
-                <span className="block text-[11px] text-zinc-500">Total Operación</span>
-                <span className="text-sm font-bold text-emerald-600">
-                  {formatARS(entregaNum + sumaCuotas)}
-                </span>
+                {faltaRecuperarCapital === 0 ? (
+                  <span className="font-bold text-emerald-600">
+                    100% Recuperado (todas las cuotas son Ganancia Neta)
+                  </span>
+                ) : (
+                  <span className="font-bold text-blue-700">
+                    Faltan {formatARS(faltaRecuperarCapital)} de {formatARS(costoTotalNum)}
+                  </span>
+                )}
               </div>
             </div>
           </div>

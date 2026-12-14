@@ -2,6 +2,7 @@ import {
   ClientAccountGroup,
   ClientOperation,
   Installment,
+  InstallmentBreakdown,
   Vehicle,
 } from '../types';
 import { diffDaysISO, getTodayISO } from './formatters';
@@ -18,14 +19,76 @@ export interface OperationSummary {
   grupoEstado: ClientAccountGroup;
   gananciaContadoEstimada: number;
   gananciaFinanciadaTotal: number;
+  // Recuperación de capital & punto de equilibrio
+  costoTotal: number;
+  totalIngresadoReal: number;
+  capitalRecuperadoReal: number;
+  capitalFaltanteReal: number;
+  porcentajeRecuperado: number;
+  capital100Recuperado: boolean;
+  desglosePorCuota: Record<number, InstallmentBreakdown>;
+}
+
+/**
+ * Calcula el desglose cronológico de cada cuota entre Recuperación de Capital,
+ * Cuota Mixta (Punto de Equilibrio) y Ganancia Neta.
+ */
+export function computeInstallmentBreakdowns(
+  costoTotal: number,
+  entregaInicial: number,
+  cuotas: Installment[]
+): Record<number, InstallmentBreakdown> {
+  const safeCost = Math.max(0, costoTotal || 0);
+  const safeEntrega = Math.max(0, entregaInicial || 0);
+  let capitalFaltante = Math.max(0, safeCost - safeEntrega);
+
+  const sorted = [...cuotas].sort((a, b) => a.numero - b.numero);
+  const result: Record<number, InstallmentBreakdown> = {};
+
+  for (const cuota of sorted) {
+    const monto = Math.max(0, cuota.monto || 0);
+    if (capitalFaltante <= 0) {
+      result[cuota.numero] = {
+        tipo: 'ganancia',
+        montoRecuperacion: 0,
+        montoGanancia: monto,
+        capitalRestanteDespues: 0,
+      };
+    } else if (monto <= capitalFaltante) {
+      capitalFaltante -= monto;
+      result[cuota.numero] = {
+        tipo: 'recuperacion',
+        montoRecuperacion: monto,
+        montoGanancia: 0,
+        capitalRestanteDespues: capitalFaltante,
+      };
+    } else {
+      const recup = capitalFaltante;
+      const ganancia = monto - recup;
+      capitalFaltante = 0;
+      result[cuota.numero] = {
+        tipo: 'mixta',
+        montoRecuperacion: recup,
+        montoGanancia: ganancia,
+        capitalRestanteDespues: 0,
+      };
+    }
+  }
+
+  return result;
 }
 
 export function getOperationSummary(
   op: ClientOperation,
   today: string = getTodayISO()
 ): OperationSummary {
+  const costoTotal = Math.max(0, op.vehiculoCosto || 0);
+  const entregaInicial = Math.max(0, op.entregaInicial || 0);
   const cuotasTotales = op.cuotas.length;
-  const pagadas = op.cuotas.filter((c) => c.estado === 'abonada' || c.estado === 'adelantada');
+
+  const pagadas = op.cuotas.filter(
+    (c) => c.estado === 'abonada' || c.estado === 'adelantada'
+  );
   const pendientes = op.cuotas
     .filter((c) => c.estado === 'pendiente')
     .sort((a, b) => a.fechaVencimiento.localeCompare(b.fechaVencimiento));
@@ -36,7 +99,9 @@ export function getOperationSummary(
   const proximaCuota = pendientes.length > 0 ? pendientes[0] : null;
   const proximoVencimiento = proximaCuota ? proximaCuota.fechaVencimiento : null;
 
-  const cuotasVencidas = pendientes.filter((c) => diffDaysISO(c.fechaVencimiento, today) < 0);
+  const cuotasVencidas = pendientes.filter(
+    (c) => diffDaysISO(c.fechaVencimiento, today) < 0
+  );
   const cuotasProximas7Dias = pendientes.filter((c) => {
     const diff = diffDaysISO(c.fechaVencimiento, today);
     return diff >= 0 && diff <= 7;
@@ -49,10 +114,27 @@ export function getOperationSummary(
     grupoEstado = 'atrasado';
   }
 
-  const gananciaContadoEstimada = op.vehiculoPrecioContado - op.vehiculoCosto;
+  const precioContadoBase = op.vehiculoPrecioContado || op.precioTotal || 0;
+  const gananciaContadoEstimada = precioContadoBase - costoTotal;
   const totalRealOperacion =
-    op.entregaInicial + op.cuotas.reduce((acc, c) => acc + c.monto, 0);
-  const gananciaFinanciadaTotal = totalRealOperacion - op.vehiculoCosto;
+    entregaInicial + op.cuotas.reduce((acc, c) => acc + c.monto, 0);
+  const gananciaFinanciadaTotal = totalRealOperacion - costoTotal;
+
+  // Recuperación de capital real (lo que ya entró efectivamente)
+  const totalIngresadoReal = entregaInicial + montoAbonadoCuotas;
+  const capitalRecuperadoReal = Math.min(costoTotal, totalIngresadoReal);
+  const capitalFaltanteReal = Math.max(0, costoTotal - totalIngresadoReal);
+  const porcentajeRecuperado =
+    costoTotal > 0
+      ? Math.min(100, Math.round((capitalRecuperadoReal / costoTotal) * 100))
+      : 100;
+  const capital100Recuperado = capitalFaltanteReal <= 0;
+
+  const desglosePorCuota = computeInstallmentBreakdowns(
+    costoTotal,
+    entregaInicial,
+    op.cuotas
+  );
 
   return {
     cuotasTotales,
@@ -66,6 +148,13 @@ export function getOperationSummary(
     grupoEstado,
     gananciaContadoEstimada,
     gananciaFinanciadaTotal,
+    costoTotal,
+    totalIngresadoReal,
+    capitalRecuperadoReal,
+    capitalFaltanteReal,
+    porcentajeRecuperado,
+    capital100Recuperado,
+    desglosePorCuota,
   };
 }
 
@@ -73,6 +162,11 @@ export interface DashboardMetrics {
   mesActualLabel: string;
   proyectadoMesActual: number;
   cobradoMesActual: number;
+  pendienteMesActual: number;
+  proyectadoRecuperacionMes: number;
+  proyectadoGananciaMes: number;
+  cobradoRecuperacionMes: number;
+  cobradoGananciaMes: number;
   capitalFinanciadoActivo: number;
   saldoPendienteTotal: number;
   gananciaContadoTotal: number;
@@ -108,6 +202,12 @@ export function computeDashboardMetrics(
 
   let proyectadoMesActual = 0;
   let cobradoMesActual = 0;
+  let pendienteMesActual = 0;
+  let proyectadoRecuperacionMes = 0;
+  let proyectadoGananciaMes = 0;
+  let cobradoRecuperacionMes = 0;
+  let cobradoGananciaMes = 0;
+
   let capitalFinanciadoActivo = 0;
   let saldoPendienteTotal = 0;
   let gananciaContadoTotal = 0;
@@ -130,17 +230,31 @@ export function computeDashboardMetrics(
     gananciaFinanciadaTotal += summary.gananciaFinanciadaTotal;
 
     for (const cuota of op.cuotas) {
+      const breakdown = summary.desglosePorCuota[cuota.numero] || {
+        tipo: 'ganancia',
+        montoRecuperacion: 0,
+        montoGanancia: cuota.monto,
+        capitalRestanteDespues: 0,
+      };
+
       // Proyectado del mes en curso: cuotas cuyo vencimiento cae en YYYY-MM
       if (cuota.fechaVencimiento.startsWith(currentYearMonth)) {
         proyectadoMesActual += cuota.monto;
+        proyectadoRecuperacionMes += breakdown.montoRecuperacion;
+        proyectadoGananciaMes += breakdown.montoGanancia;
+        if (cuota.estado === 'pendiente') {
+          pendienteMesActual += cuota.monto;
+        }
       }
 
-      // Cobrado efectivamente en el mes en curso: cuotas pagadas (abonada o adelantada) cuya fechaPagoReal cae en YYYY-MM
+      // Cobrado efectivamente en el mes en curso: cuotas pagadas cuya fechaPagoReal cae en YYYY-MM
       if (
         (cuota.estado === 'abonada' || cuota.estado === 'adelantada') &&
         cuota.fechaPagoReal?.startsWith(currentYearMonth)
       ) {
         cobradoMesActual += cuota.monto;
+        cobradoRecuperacionMes += breakdown.montoRecuperacion;
+        cobradoGananciaMes += breakdown.montoGanancia;
       }
 
       if (cuota.estado === 'pendiente') {
@@ -154,9 +268,6 @@ export function computeDashboardMetrics(
     }
   }
 
-  // Also add estimated contado profit from available/reserved vehicles?
-  // Note: "Total de ganancia estimada de contado vs. ganancia total financiada según las operaciones registradas."
-  // Wait — we also show stock potential if helpful, while keeping the primary KPI strictly from registered operations (and we can show stock potential as a subtitle).
   void vehicles;
 
   alertasVencidas.sort((a, b) => b.diasAtraso - a.diasAtraso);
@@ -167,6 +278,11 @@ export function computeDashboardMetrics(
     mesActualLabel,
     proyectadoMesActual,
     cobradoMesActual,
+    pendienteMesActual,
+    proyectadoRecuperacionMes,
+    proyectadoGananciaMes,
+    cobradoRecuperacionMes,
+    cobradoGananciaMes,
     capitalFinanciadoActivo,
     saldoPendienteTotal,
     gananciaContadoTotal,

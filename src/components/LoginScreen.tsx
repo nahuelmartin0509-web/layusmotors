@@ -26,13 +26,32 @@ export const LoginScreen: React.FC<LoginScreenProps> = ({ onDemoLogin }) => {
     try {
       await signInWithEmailAndPassword(auth, email.trim(), password);
     } catch (err: unknown) {
-      const msg = err instanceof Error ? err.message : 'Credenciales inválidas';
-      if (msg.includes('auth/invalid-credential') || msg.includes('auth/wrong-password')) {
-        setError('Correo o contraseña incorrectos.');
-      } else if (msg.includes('auth/user-not-found')) {
-        setError('Usuario administrador no encontrado.');
+      const code =
+        typeof err === 'object' && err !== null && 'code' in err
+          ? String((err as { code?: unknown }).code)
+          : '';
+      const msg = err instanceof Error ? err.message : '';
+      const combined = `${code} ${msg}`;
+
+      if (
+        combined.includes('auth/invalid-credential') ||
+        combined.includes('auth/wrong-password')
+      ) {
+        setError('Correo o contraseña incorrectos (verificá que el usuario exista en Firebase Authentication).');
+      } else if (combined.includes('auth/user-not-found')) {
+        setError('Usuario administrador no encontrado en Firebase Authentication.');
+      } else if (combined.includes('auth/operation-not-allowed')) {
+        setError('El acceso con Correo/Contraseña no está habilitado en Firebase Console (Authentication → Sign-in method).');
+      } else if (combined.includes('auth/unauthorized-domain')) {
+        setError('Este dominio no está autorizado en Firebase Console (Authentication → Settings → Authorized domains).');
+      } else if (combined.includes('auth/too-many-requests')) {
+        setError('Demasiados intentos fallidos. Esperá unos minutos e intentá nuevamente.');
+      } else if (combined.includes('auth/network-request-failed')) {
+        setError('Error de red al conectar con Firebase. Verificá tu conexión.');
+      } else if (combined.includes('auth/invalid-api-key')) {
+        setError('La API Key de Firebase en .env no es válida.');
       } else {
-        setError('No se pudo iniciar sesión. Verificá tus credenciales.');
+        setError(`No se pudo iniciar sesión (${code || 'error desconocido'}).`);
       }
     } finally {
       setLoading(false);

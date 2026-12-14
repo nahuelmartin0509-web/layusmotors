@@ -87,9 +87,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {formatARS(metrics.cobradoMesActual)}
             </div>
             <p className="text-xs text-zinc-500 mt-1">
-              Proyectado del mes:{' '}
+              Total a cobrar mes:{' '}
               <span className="text-zinc-900 font-semibold">
                 {formatARS(metrics.proyectadoMesActual)}
+              </span>{' '}
+              • Pendiente:{' '}
+              <span className="text-amber-600 font-semibold">
+                {formatARS(metrics.pendienteMesActual)}
               </span>
             </p>
           </div>
@@ -191,6 +195,76 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <span className="text-zinc-500">Plus por financiación:</span>
               <span className="text-emerald-600 font-semibold">
                 +{formatARS(Math.max(0, diferenciaFinanciacion))}
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Desglose Real del Ingreso del Mes: Recuperación de Capital vs. Ganancia Neta */}
+      <div className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-xs">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+          <div>
+            <h2 className="text-sm font-semibold text-zinc-900">
+              ¿Cuánto debo cobrar en {metrics.mesActualLabel}? — Desglose Real del Ingreso
+            </h2>
+            <p className="text-xs text-zinc-500">
+              Diferenciación automática entre reposición de costo de unidades y ganancia libre
+            </p>
+          </div>
+          <div className="text-xs font-medium text-zinc-600">
+            Total a cobrar este mes:{' '}
+            <span className="font-bold text-zinc-900">
+              {formatARS(metrics.proyectadoMesActual)}
+            </span>{' '}
+            ({formatARS(metrics.cobradoMesActual)} cobrado /{' '}
+            {formatARS(metrics.pendienteMesActual)} pendiente)
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <div className="rounded-xl bg-blue-50/70 border border-blue-200 p-4 flex items-center justify-between gap-4">
+            <div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-800">
+                🔵 Ingreso por Recuperación de Capital
+              </span>
+              <p className="text-[11px] text-blue-700/80 mt-0.5">
+                Repone el costo total invertido en los vehículos
+              </p>
+              <p className="text-xs text-blue-800 mt-2">
+                Proyectado del mes:{' '}
+                <strong>{formatARS(metrics.proyectadoRecuperacionMes)}</strong>
+              </p>
+            </div>
+            <div className="text-right shrink-0">
+              <span className="block text-[10px] uppercase font-semibold text-blue-700">
+                Cobrado Real
+              </span>
+              <span className="text-xl font-extrabold text-blue-800">
+                {formatARS(metrics.cobradoRecuperacionMes)}
+              </span>
+            </div>
+          </div>
+
+          <div className="rounded-xl bg-emerald-50/70 border border-emerald-200 p-4 flex items-center justify-between gap-4">
+            <div>
+              <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-emerald-800">
+                🟢 Ingreso por Ganancia Neta Real
+              </span>
+              <p className="text-[11px] text-emerald-700/80 mt-0.5">
+                Ganancia libre para Layus Motors (costo ya cubierto)
+              </p>
+              <p className="text-xs text-emerald-800 mt-2">
+                Proyectado del mes:{' '}
+                <strong>{formatARS(metrics.proyectadoGananciaMes)}</strong>
+              </p>
+            </div>
+            <div className="text-right shrink-0">
+              <span className="block text-[10px] uppercase font-semibold text-emerald-700">
+                Cobrado Real
+              </span>
+              <span className="text-xl font-extrabold text-emerald-700">
+                {formatARS(metrics.cobradoGananciaMes)}
               </span>
             </div>
           </div>

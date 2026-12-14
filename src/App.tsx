@@ -118,6 +118,25 @@ export function App() {
       });
     }
 
+    // If trade-in (Permuta) was checked to be added to stock, create it as Disponible
+    if (op.permuta?.agregadoAlStock && op.permuta.descripcion) {
+      const now = new Date().toISOString();
+      await saveVehicle({
+        id: op.permuta.vehiculoStockId || `veh-permuta-${Date.now()}`,
+        nombre: op.permuta.descripcion,
+        modelo: op.permuta.descripcion,
+        anio: new Date().getFullYear(),
+        kilometraje: '',
+        detalles: `Tomado en parte de pago (permuta) en operación de ${op.clienteNombre}. Ajustar precio de venta contado.`,
+        fotos: [],
+        costo: op.permuta.valorToma,
+        precioContado: op.permuta.valorToma,
+        estado: 'disponible',
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
     if (emitInitialReceipt && op.entregaInicial > 0) {
       const reciboNumero = await getNextReceiptNumber();
       const summary = getOperationSummary(op);
@@ -193,6 +212,10 @@ export function App() {
     await saveOperation({ ...op, observacionesLegales: notes });
   };
 
+  const handleUpdateCost = async (op: ClientOperation, newCost: number) => {
+    await saveOperation({ ...op, vehiculoCosto: Math.max(0, newCost) });
+  };
+
   if (authLoading) {
     return (
       <div className="min-h-screen bg-[#0A0A0B] flex items-center justify-center text-sm text-[#A1A1AA]">
@@ -260,6 +283,7 @@ export function App() {
           onCreateOperation={handleCreateOperation}
           onApprovePayment={handleApprovePayment}
           onUpdateNotes={handleUpdateNotes}
+          onUpdateCost={handleUpdateCost}
         />
       )}
 
