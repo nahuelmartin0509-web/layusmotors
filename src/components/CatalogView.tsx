@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   Plus,
   Search,
@@ -9,9 +9,19 @@ import {
   ShoppingBag,
   Trash2,
   UserCheck,
+  Link2,
+  ExternalLink,
+  RefreshCw,
+  Check,
+  Phone,
 } from 'lucide-react';
 import { Vehicle, VehicleStatus } from '../types';
 import { formatARS, formatDateAR } from '../utils/formatters';
+import {
+  getPublicWhatsAppNumber,
+  savePublicWhatsAppNumber,
+  syncAllPublicCatalog,
+} from '../services/dataService';
 import { VehicleModal } from './VehicleModal';
 
 interface CatalogViewProps {
@@ -40,6 +50,47 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     vehicle?: Vehicle | null;
     mode?: 'edit' | 'reserve';
   }>({ open: false });
+
+  const [copiedLink, setCopiedLink] = useState(false);
+  const [syncingPublic, setSyncingPublic] = useState(false);
+  const [syncMessage, setSyncMessage] = useState('');
+  const [salesWhatsapp, setSalesWhatsapp] = useState('3858487133');
+  const [savingWa, setSavingWa] = useState(false);
+
+  useEffect(() => {
+    getPublicWhatsAppNumber().then(setSalesWhatsapp);
+  }, []);
+
+  const publicUrl = `${window.location.origin}/catalogo`;
+
+  const handleCopyPublicLink = async () => {
+    await navigator.clipboard.writeText(publicUrl);
+    setCopiedLink(true);
+    setTimeout(() => setCopiedLink(false), 2000);
+  };
+
+  const handleSyncPublic = async () => {
+    setSyncingPublic(true);
+    setSyncMessage('');
+    try {
+      const count = await syncAllPublicCatalog(vehicles);
+      setSyncMessage(`Sincronizado (${count} disponibles)`);
+      setTimeout(() => setSyncMessage(''), 3000);
+    } finally {
+      setSyncingPublic(false);
+    }
+  };
+
+  const handleSaveWhatsApp = async () => {
+    setSavingWa(true);
+    try {
+      await savePublicWhatsAppNumber(salesWhatsapp);
+      setSyncMessage('WhatsApp guardado');
+      setTimeout(() => setSyncMessage(''), 2500);
+    } finally {
+      setSavingWa(false);
+    }
+  };
 
   const filtered = vehicles.filter((v) => {
     const matchesStatus = filter === 'todos' || v.estado === filter;
@@ -105,6 +156,77 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           <Plus className="w-4 h-4" />
           Agregar Unidad
         </button>
+      </div>
+
+      {/* Public Catalog Quick Access & Sync Bar */}
+      <div className="bg-white border border-zinc-200 rounded-2xl p-4 flex flex-col lg:flex-row lg:items-center justify-between gap-3 shadow-xs">
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={handleCopyPublicLink}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-xs font-medium text-zinc-800 transition-colors cursor-pointer"
+          >
+            {copiedLink ? (
+              <>
+                <Check className="w-3.5 h-3.5 text-emerald-600" />
+                ¡Link copiado!
+              </>
+            ) : (
+              <>
+                <Link2 className="w-3.5 h-3.5 text-[#DC2626]" />
+                Copiar link del catálogo público
+              </>
+            )}
+          </button>
+
+          <a
+            href="/catalogo"
+            target="_blank"
+            rel="noopener noreferrer"
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-medium transition-colors"
+          >
+            <ExternalLink className="w-3.5 h-3.5" />
+            Abrir /catalogo
+          </a>
+
+          <button
+            type="button"
+            onClick={handleSyncPublic}
+            disabled={syncingPublic}
+            className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-white hover:bg-zinc-50 border border-zinc-200 text-xs font-medium text-zinc-600 hover:text-zinc-900 transition-colors cursor-pointer disabled:opacity-50"
+            title="Respaldo: vuelve a publicar todos los vehículos disponibles en catalogo_publico"
+          >
+            <RefreshCw className={`w-3.5 h-3.5 ${syncingPublic ? 'animate-spin' : ''}`} />
+            Sincronizar catálogo público
+          </button>
+
+          {syncMessage && (
+            <span className="text-xs font-medium text-emerald-600 px-2">
+              {syncMessage}
+            </span>
+          )}
+        </div>
+
+        <div className="flex items-center gap-2 text-xs">
+          <span className="text-zinc-500 flex items-center gap-1 whitespace-nowrap">
+            <Phone className="w-3.5 h-3.5 text-emerald-600" />
+            WhatsApp Ventas:
+          </span>
+          <input
+            type="text"
+            value={salesWhatsapp}
+            onChange={(e) => setSalesWhatsapp(e.target.value)}
+            className="w-32 bg-zinc-50 border border-zinc-200 rounded-lg px-2.5 py-1.5 text-xs text-zinc-900"
+          />
+          <button
+            type="button"
+            onClick={handleSaveWhatsApp}
+            disabled={savingWa}
+            className="px-2.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium cursor-pointer disabled:opacity-50"
+          >
+            Guardar
+          </button>
+        </div>
       </div>
 
       {/* Filters & Search */}

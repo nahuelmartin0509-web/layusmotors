@@ -8,10 +8,14 @@ export interface VehicleReservation {
   observaciones?: string;
 }
 
+export type VehicleCategory = 'Moto' | 'Auto' | 'Monopatín' | 'Otro';
+
 export interface Vehicle {
   id: string;
   nombre: string;
+  marca?: string;
   modelo: string;
+  categoria?: VehicleCategory;
   anio: number;
   kilometraje?: string;
   detalles: string;
@@ -24,6 +28,21 @@ export interface Vehicle {
   clienteId?: string;
   createdAt: string;
   updatedAt: string;
+}
+
+/**
+ * Documento sanitizado para la colección pública `catalogo_publico`.
+ * NUNCA incluye costo, precio de venta ni datos de clientes.
+ */
+export interface PublicCatalogVehicle {
+  id: string;
+  marca: string;
+  modelo: string;
+  anio?: number;
+  descripcion: string;
+  fotos: string[];
+  categoria: string;
+  fechaActualizacion: string;
 }
 
 export type InstallmentStatus = 'pendiente' | 'abonada' | 'adelantada';

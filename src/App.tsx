@@ -26,8 +26,22 @@ import { CatalogView } from './components/CatalogView';
 import { ClientsView } from './components/ClientsView';
 import { QuoterView } from './components/QuoterView';
 import { PrefillSaleData } from './components/NewOperationModal';
+import { PublicCatalogView } from './components/PublicCatalogView';
+
+function isPublicCatalogRoute(): boolean {
+  const path = window.location.pathname.replace(/\/+$/, '');
+  return path === '/catalogo';
+}
 
 export function App() {
+  const [isPublicRoute, setIsPublicRoute] = useState<boolean>(isPublicCatalogRoute);
+
+  useEffect(() => {
+    const onPopState = () => setIsPublicRoute(isPublicCatalogRoute());
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
   const [user, setUser] = useState<User | null>(null);
   const [demoAuthenticated, setDemoAuthenticated] = useState<boolean>(() => {
     return !isFirebaseConfigured && localStorage.getItem('layus_demo_auth') === 'true';
@@ -58,7 +72,7 @@ export function App() {
   const isAuthenticated = isFirebaseConfigured ? Boolean(user) : demoAuthenticated;
 
   useEffect(() => {
-    if (!isAuthenticated) return;
+    if (isPublicRoute || !isAuthenticated) return;
 
     let unsubV: (() => void) | undefined;
     let unsubO: (() => void) | undefined;
@@ -72,7 +86,7 @@ export function App() {
       unsubV?.();
       unsubO?.();
     };
-  }, [isAuthenticated]);
+  }, [isAuthenticated, isPublicRoute]);
 
   const handleDemoLogin = () => {
     localStorage.setItem('layus_demo_auth', 'true');
@@ -215,6 +229,17 @@ export function App() {
   const handleUpdateCost = async (op: ClientOperation, newCost: number) => {
     await saveOperation({ ...op, vehiculoCosto: Math.max(0, newCost) });
   };
+
+  if (isPublicRoute) {
+    return (
+      <PublicCatalogView
+        onNavigateStaff={() => {
+          window.history.pushState({}, '', '/');
+          setIsPublicRoute(false);
+        }}
+      />
+    );
+  }
 
   if (authLoading) {
     return (

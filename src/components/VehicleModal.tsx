@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { X, Upload, Trash2, Loader2, BookmarkCheck } from 'lucide-react';
-import { Vehicle, VehicleStatus } from '../types';
+import { Vehicle, VehicleCategory, VehicleStatus } from '../types';
 import { compressImageToBase64 } from '../utils/imageCompressor';
 import { formatARS, getTodayISO } from '../utils/formatters';
 
@@ -21,7 +21,13 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   const [nombre, setNombre] = useState(vehicle?.nombre || '');
+  const [marca, setMarca] = useState(
+    vehicle?.marca || vehicle?.nombre.split(/[\s-]+/)[0] || ''
+  );
   const [modelo, setModelo] = useState(vehicle?.modelo || '');
+  const [categoria, setCategoria] = useState<VehicleCategory>(
+    vehicle?.categoria || 'Moto'
+  );
   const [anio, setAnio] = useState<number>(vehicle?.anio || new Date().getFullYear());
   const [kilometraje, setKilometraje] = useState(vehicle?.kilometraje || '');
   const [detalles, setDetalles] = useState(vehicle?.detalles || '');
@@ -98,7 +104,9 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({
       const newVehicle: Vehicle = {
         id: vehicle?.id || `veh-${Date.now()}`,
         nombre: nombre.trim().toUpperCase(),
+        marca: marca.trim().toUpperCase() || nombre.trim().split(/[\s-]+/)[0]?.toUpperCase(),
         modelo: modelo.trim() || nombre.trim(),
+        categoria,
         anio: Number(anio) || new Date().getFullYear(),
         kilometraje: kilometraje.trim(),
         detalles: detalles.trim(),
@@ -232,6 +240,35 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({
                 placeholder="Ej: HONDA WAVE S - 110cc o MONOPATÍN KEPOW D3"
                 className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3.5 py-2.5 text-sm text-zinc-900 focus:outline-none focus:border-[#DC2626] focus:bg-white"
               />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1.5">
+                Marca (para Catálogo Público)
+              </label>
+              <input
+                type="text"
+                value={marca}
+                onChange={(e) => setMarca(e.target.value)}
+                placeholder="Ej: HONDA, YAMAHA, BENELLI"
+                className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3.5 py-2.5 text-sm text-zinc-900 focus:outline-none focus:border-[#DC2626] focus:bg-white"
+              />
+            </div>
+
+            <div>
+              <label className="block text-xs font-medium text-zinc-600 mb-1.5">
+                Categoría
+              </label>
+              <select
+                value={categoria}
+                onChange={(e) => setCategoria(e.target.value as VehicleCategory)}
+                className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3.5 py-2.5 text-sm text-zinc-900 focus:outline-none focus:border-[#DC2626] focus:bg-white"
+              >
+                <option value="Moto">Moto</option>
+                <option value="Auto">Auto</option>
+                <option value="Monopatín">Monopatín</option>
+                <option value="Otro">Otro</option>
+              </select>
             </div>
 
             <div>
