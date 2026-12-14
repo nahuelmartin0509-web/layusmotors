@@ -372,70 +372,85 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                 </div>
 
                 {/* Actions */}
-                <div className="px-4 pb-4 pt-1 flex flex-wrap items-center gap-2">
+                <div className="px-4 pb-4 pt-2 space-y-2">
                   {v.estado !== 'vendido' ? (
                     <>
-                      <button
-                        onClick={() => onSellVehicle(v)}
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold transition-colors cursor-pointer"
-                      >
-                        <ShoppingBag className="w-3.5 h-3.5" />
-                        Vender
-                      </button>
-                      <button
-                        onClick={() => onQuoteVehicle(v)}
-                        className="inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-xs font-medium text-zinc-800 transition-colors cursor-pointer"
-                        title="Cotizar financiación"
-                      >
-                        <Calculator className="w-3.5 h-3.5" />
-                        Cotizar
-                      </button>
-                      {v.estado === 'disponible' && (
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          onClick={() => onSellVehicle(v)}
+                          className="flex-1 min-w-[90px] inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold transition-colors cursor-pointer"
+                        >
+                          <ShoppingBag className="w-3.5 h-3.5 shrink-0" />
+                          Vender
+                        </button>
+                        <button
+                          onClick={() => onQuoteVehicle(v)}
+                          className="flex-1 min-w-[90px] inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-xs font-medium text-zinc-800 transition-colors cursor-pointer"
+                          title="Cotizar financiación"
+                        >
+                          <Calculator className="w-3.5 h-3.5 shrink-0" />
+                          Cotizar
+                        </button>
+                        {v.estado === 'disponible' && (
+                          <button
+                            onClick={() =>
+                              setModalState({ open: true, vehicle: v, mode: 'reserve' })
+                            }
+                            className="flex-1 min-w-[115px] inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-300 text-amber-800 text-xs font-semibold transition-colors cursor-pointer whitespace-nowrap"
+                            title="Registrar Seña / Reserva"
+                          >
+                            <Bookmark className="w-3.5 h-3.5 shrink-0" />
+                            Seña / Reserva
+                          </button>
+                        )}
+                      </div>
+
+                      <div className="flex items-center justify-end gap-2 pt-2 border-t border-zinc-100">
                         <button
                           onClick={() =>
-                            setModalState({ open: true, vehicle: v, mode: 'reserve' })
+                            setModalState({ open: true, vehicle: v, mode: 'edit' })
                           }
-                          className="p-2 rounded-xl bg-amber-50 hover:bg-amber-100 border border-amber-200 text-amber-700 transition-colors cursor-pointer"
-                          title="Registrar Seña / Reserva"
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-50 hover:bg-zinc-100 border border-zinc-200 text-[11px] font-medium text-zinc-600 hover:text-zinc-900 transition-colors cursor-pointer"
+                          title="Editar unidad"
                         >
-                          <Bookmark className="w-3.5 h-3.5" />
+                          <Edit3 className="w-3.5 h-3.5" />
+                          Editar
                         </button>
-                      )}
+                        <button
+                          onClick={() => {
+                            if (confirm(`¿Eliminar "${v.nombre}" del catálogo?`)) {
+                              onDeleteVehicle(v.id);
+                            }
+                          }}
+                          className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-zinc-50 hover:bg-rose-50 border border-zinc-200 hover:border-rose-200 text-[11px] font-medium text-zinc-500 hover:text-rose-600 transition-colors cursor-pointer"
+                          title="Eliminar unidad"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                          Eliminar
+                        </button>
+                      </div>
                     </>
                   ) : (
-                    v.operacionId && (
+                    <div className="flex items-center gap-2">
+                      {v.operacionId && (
+                        <button
+                          onClick={() => onViewOperation(v.operacionId!)}
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-xs font-medium text-zinc-800 transition-colors cursor-pointer"
+                        >
+                          <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
+                          Ver Operación / Cliente
+                        </button>
+                      )}
                       <button
-                        onClick={() => onViewOperation(v.operacionId!)}
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 py-2 px-3 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-xs font-medium text-zinc-800 transition-colors cursor-pointer"
-                      >
-                        <UserCheck className="w-3.5 h-3.5 text-emerald-600" />
-                        Ver Operación / Cliente
-                      </button>
-                    )
-                  )}
-
-                  <button
-                    onClick={() =>
-                      setModalState({ open: true, vehicle: v, mode: 'edit' })
-                    }
-                    className="p-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-zinc-600 hover:text-zinc-900 transition-colors cursor-pointer"
-                    title="Editar unidad"
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                  </button>
-
-                  {v.estado !== 'vendido' && (
-                    <button
-                      onClick={() => {
-                        if (confirm(`¿Eliminar "${v.nombre}" del catálogo?`)) {
-                          onDeleteVehicle(v.id);
+                        onClick={() =>
+                          setModalState({ open: true, vehicle: v, mode: 'edit' })
                         }
-                      }}
-                      className="p-2 rounded-xl bg-zinc-100 hover:bg-rose-50 border border-zinc-200 hover:border-rose-200 text-zinc-500 hover:text-rose-600 transition-colors cursor-pointer"
-                      title="Eliminar unidad"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
+                        className="p-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-zinc-600 hover:text-zinc-900 transition-colors cursor-pointer"
+                        title="Editar unidad"
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
                   )}
                 </div>
               </div>
