@@ -242,9 +242,9 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
               descripcion: permutaDescripcion.trim().toUpperCase(),
               valorToma: permutaNum,
               agregadoAlStock: permutaAlStock,
-              vehiculoStockId: stockPermutaId,
+              ...(stockPermutaId ? { vehiculoStockId: stockPermutaId } : {}),
             }
-          : undefined,
+          : null,
         saldoFinanciado: sumaCuotas,
         cuotas: finalCuotas,
         createdAt: now,

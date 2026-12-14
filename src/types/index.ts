@@ -102,7 +102,7 @@ export interface ClientOperation {
   precioTotal: number;
   entregaInicial: number; // Entrega inicial total (efectivo + permuta)
   entregaEfectivo?: number;
-  permuta?: TradeInPermuta;
+  permuta?: TradeInPermuta | null;
   saldoFinanciado: number;
 
   // Plan de cuotas

@@ -42,6 +42,28 @@ function writeLocal<T>(key: string, value: T): void {
 }
 
 /**
+ * Elimina recursivamente cualquier propiedad con valor `undefined` en objetos y arreglos
+ * para evitar errores de Firestore (`Unsupported field value: undefined`).
+ */
+export function sanitizeForFirestore<T>(value: T): T {
+  if (Array.isArray(value)) {
+    return value
+      .filter((item) => item !== undefined)
+      .map((item) => sanitizeForFirestore(item)) as unknown as T;
+  }
+  if (value !== null && typeof value === 'object') {
+    const cleaned: Record<string, unknown> = {};
+    for (const [key, val] of Object.entries(value as Record<string, unknown>)) {
+      if (val !== undefined) {
+        cleaned[key] = sanitizeForFirestore(val);
+      }
+    }
+    return cleaned as T;
+  }
+  return value;
+}
+
+/**
  * Extrae una versión pública sanitizada del vehículo (sin costo, precio ni datos de cliente).
  */
 export function toPublicCatalogVehicle(v: Vehicle): PublicCatalogVehicle {
@@ -83,13 +105,16 @@ export async function ensureSeedData(): Promise<void> {
     if (vehSnap.empty && opSnap.empty) {
       const batch = writeBatch(db);
       for (const v of SEED_VEHICLES) {
-        batch.set(doc(db, 'vehicles', v.id), v);
+        batch.set(doc(db, 'vehicles', v.id), sanitizeForFirestore(v));
         if (v.estado === 'disponible') {
-          batch.set(doc(db, 'catalogo_publico', v.id), toPublicCatalogVehicle(v));
+          batch.set(
+            doc(db, 'catalogo_publico', v.id),
+            sanitizeForFirestore(toPublicCatalogVehicle(v))
+          );
         }
       }
       for (const op of SEED_OPERATIONS) {
-        batch.set(doc(db, 'operations', op.id), op);
+        batch.set(doc(db, 'operations', op.id), sanitizeForFirestore(op));
       }
       batch.set(doc(db, 'counters', 'receipts'), { current: 1002 });
       await batch.commit();
@@ -122,15 +147,18 @@ export async function resetSeedData(): Promise<void> {
   if (isFirebaseConfigured && db) {
     const batch = writeBatch(db);
     for (const v of SEED_VEHICLES) {
-      batch.set(doc(db, 'vehicles', v.id), v);
+      batch.set(doc(db, 'vehicles', v.id), sanitizeForFirestore(v));
       if (v.estado === 'disponible') {
-        batch.set(doc(db, 'catalogo_publico', v.id), toPublicCatalogVehicle(v));
+        batch.set(
+          doc(db, 'catalogo_publico', v.id),
+          sanitizeForFirestore(toPublicCatalogVehicle(v))
+        );
       } else {
         batch.delete(doc(db, 'catalogo_publico', v.id));
       }
     }
     for (const op of SEED_OPERATIONS) {
-      batch.set(doc(db, 'operations', op.id), op);
+      batch.set(doc(db, 'operations', op.id), sanitizeForFirestore(op));
     }
     batch.set(doc(db, 'counters', 'receipts'), { current: 1002 });
     await batch.commit();
@@ -223,10 +251,10 @@ export async function saveVehicle(vehicle: Vehicle): Promise<void> {
   };
 
   if (isFirebaseConfigured && db) {
-    await setDoc(doc(db, 'vehicles', updated.id), updated);
+    await setDoc(doc(db, 'vehicles', updated.id), sanitizeForFirestore(updated));
     const publicRef = doc(db, 'catalogo_publico', updated.id);
     if (updated.estado === 'disponible') {
-      await setDoc(publicRef, toPublicCatalogVehicle(updated));
+      await setDoc(publicRef, sanitizeForFirestore(toPublicCatalogVehicle(updated)));
     } else {
       await deleteDoc(publicRef);
     }
@@ -276,7 +304,7 @@ export async function syncAllPublicCatalog(vehicles: Vehicle[]): Promise<number>
     for (const v of vehicles) {
       const ref = doc(db, 'catalogo_publico', v.id);
       if (v.estado === 'disponible') {
-        batch.set(ref, toPublicCatalogVehicle(v));
+        batch.set(ref, sanitizeForFirestore(toPublicCatalogVehicle(v)));
       } else {
         batch.delete(ref);
       }
@@ -328,7 +356,7 @@ export async function saveOperation(operation: ClientOperation): Promise<void> {
   };
 
   if (isFirebaseConfigured && db) {
-    await setDoc(doc(db, 'operations', updated.id), updated);
+    await setDoc(doc(db, 'operations', updated.id), sanitizeForFirestore(updated));
     return;
   }
 
