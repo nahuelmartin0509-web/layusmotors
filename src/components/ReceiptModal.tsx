@@ -18,6 +18,7 @@ interface ReceiptModalProps {
 export const ReceiptModal: React.FC<ReceiptModalProps> = ({ receipt, onClose }) => {
   const receiptRef = useRef<HTMLDivElement>(null);
   const [exporting, setExporting] = useState<'png' | 'pdf' | null>(null);
+  const [exportError, setExportError] = useState('');
 
   const paddedReceiptNo = String(receipt.reciboNumero).padStart(6, '0');
 
@@ -39,34 +40,42 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ receipt, onClose }) 
     `¡Muchas gracias por tu pago!`,
   ].join('\n');
 
+  const renderReceiptCanvas = async () => {
+    if (!receiptRef.current) throw new Error('No se encontró el comprobante.');
+    return html2canvas(receiptRef.current, {
+      scale: 2,
+      backgroundColor: '#ffffff',
+      useCORS: true,
+      logging: false,
+    });
+  };
+
   const handleDownloadPNG = async () => {
-    if (!receiptRef.current) return;
     setExporting('png');
+    setExportError('');
     try {
-      const canvas = await html2canvas(receiptRef.current, {
-        scale: 2,
-        backgroundColor: '#ffffff',
-        useCORS: true,
-      });
+      const canvas = await renderReceiptCanvas();
       const url = canvas.toDataURL('image/png');
       const link = document.createElement('a');
       link.download = `Recibo-${paddedReceiptNo}-${receipt.clienteNombre.replace(/\s+/g, '_')}.png`;
       link.href = url;
+      document.body.appendChild(link);
       link.click();
+      document.body.removeChild(link);
+    } catch (err) {
+      setExportError(
+        err instanceof Error ? err.message : 'No se pudo generar la imagen PNG.'
+      );
     } finally {
       setExporting(null);
     }
   };
 
   const handleDownloadPDF = async () => {
-    if (!receiptRef.current) return;
     setExporting('pdf');
+    setExportError('');
     try {
-      const canvas = await html2canvas(receiptRef.current, {
-        scale: 2,
-        backgroundColor: '#ffffff',
-        useCORS: true,
-      });
+      const canvas = await renderReceiptCanvas();
       const imgData = canvas.toDataURL('image/png');
       const pdf = new jsPDF({
         orientation: 'portrait',
@@ -78,6 +87,10 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ receipt, onClose }) 
       const imgHeight = (canvas.height * imgWidth) / canvas.width;
       pdf.addImage(imgData, 'PNG', 15, 15, imgWidth, imgHeight);
       pdf.save(`Recibo-${paddedReceiptNo}-${receipt.clienteNombre.replace(/\s+/g, '_')}.pdf`);
+    } catch (err) {
+      setExportError(
+        err instanceof Error ? err.message : 'No se pudo generar el archivo PDF.'
+      );
     } finally {
       setExporting(null);
     }
@@ -102,95 +115,193 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ receipt, onClose }) 
           </button>
         </div>
 
-        {/* Printable Receipt Card */}
+        {/* Printable Receipt Card: Pure hex colors inline so html2canvas never fails on Tailwind v4 oklch() */}
         <div className="p-5 bg-zinc-100">
           <div
             ref={receiptRef}
-            className="bg-white text-zinc-900 rounded-xl p-6 shadow-md border border-zinc-200"
+            style={{
+              backgroundColor: '#ffffff',
+              color: '#18181b',
+              borderColor: '#e4e4e7',
+              borderWidth: '1px',
+              borderStyle: 'solid',
+              borderRadius: '12px',
+              padding: '24px',
+              fontFamily: 'Inter, -apple-system, BlinkMacSystemFont, sans-serif',
+            }}
           >
-            {/* Header with larger Logo */}
-            <div className="flex items-start justify-between border-b-2 border-zinc-900 pb-4 mb-4">
+            {/* Header with Logo */}
+            <div
+              style={{
+                display: 'flex',
+                alignItems: 'flex-start',
+                justifyContent: 'space-between',
+                borderBottom: '2px solid #18181b',
+                paddingBottom: '16px',
+                marginBottom: '16px',
+              }}
+            >
               <div>
                 <img
                   src="/assets/logo.png"
                   alt="Layus Motors"
-                  className="h-16 w-auto object-contain mb-1.5"
+                  style={{ height: '64px', width: 'auto', objectFit: 'contain', marginBottom: '6px' }}
                 />
-                <p className="text-[11px] font-semibold text-zinc-700">
+                <p style={{ fontSize: '11px', fontWeight: 700, color: '#3f3f46', margin: 0 }}>
                   LAYUS MOTORS
                 </p>
-                <p className="text-[10px] text-zinc-500">
+                <p style={{ fontSize: '10px', color: '#71717a', margin: '2px 0 0 0' }}>
                   Termas de Río Hondo • Santiago del Estero
                 </p>
               </div>
-              <div className="text-right">
-                <span className="inline-block px-2.5 py-1 rounded bg-zinc-900 text-white text-[10px] font-bold tracking-wider uppercase">
+              <div style={{ textAlign: 'right' }}>
+                <span
+                  style={{
+                    display: 'inline-block',
+                    padding: '4px 10px',
+                    borderRadius: '4px',
+                    backgroundColor: '#18181b',
+                    color: '#ffffff',
+                    fontSize: '10px',
+                    fontWeight: 700,
+                    letterSpacing: '0.05em',
+                    textTransform: 'uppercase',
+                  }}
+                >
                   RECIBO OFICIAL
                 </span>
-                <p className="text-base font-extrabold text-zinc-900 mt-1.5 font-mono">
+                <p
+                  style={{
+                    fontSize: '16px',
+                    fontWeight: 800,
+                    color: '#18181b',
+                    margin: '6px 0 0 0',
+                    fontFamily: 'monospace',
+                  }}
+                >
                   N° {paddedReceiptNo}
                 </p>
-                <p className="text-[10px] text-zinc-500 mt-0.5">
+                <p style={{ fontSize: '10px', color: '#71717a', margin: '2px 0 0 0' }}>
                   {formatDateTimeAR(receipt.fechaEmision)}
                 </p>
               </div>
             </div>
 
             {/* Client & Vehicle Info */}
-            <div className="space-y-2 text-xs mb-5">
-              <div className="flex justify-between py-1 border-b border-zinc-100">
-                <span className="text-zinc-500 font-medium">Cliente:</span>
-                <span className="font-bold text-zinc-900 text-right">
-                  {receipt.clienteNombre}
-                </span>
-              </div>
-              <div className="flex justify-between py-1 border-b border-zinc-100">
-                <span className="text-zinc-500 font-medium">D.N.I.:</span>
-                <span className="font-semibold text-zinc-900">{receipt.clienteDni}</span>
-              </div>
-              <div className="flex justify-between py-1 border-b border-zinc-100">
-                <span className="text-zinc-500 font-medium">Vehículo:</span>
-                <span className="font-bold text-zinc-900 text-right">
-                  {receipt.vehiculoNombre}
-                </span>
-              </div>
-              <div className="flex justify-between py-1 border-b border-zinc-100">
-                <span className="text-zinc-500 font-medium">Concepto:</span>
-                <span className="font-bold text-[#DC2626] text-right">
-                  {receipt.concepto}
-                </span>
-              </div>
-              <div className="flex justify-between py-1 border-b border-zinc-100">
-                <span className="text-zinc-500 font-medium">Forma de Pago:</span>
-                <span className="font-semibold text-zinc-900">{receipt.metodoPago}</span>
-              </div>
+            <div style={{ fontSize: '12px', marginBottom: '20px' }}>
+              {[
+                { label: 'Cliente:', value: receipt.clienteNombre, bold: true, color: '#18181b' },
+                { label: 'D.N.I.:', value: receipt.clienteDni, bold: false, color: '#18181b' },
+                { label: 'Vehículo:', value: receipt.vehiculoNombre, bold: true, color: '#18181b' },
+                { label: 'Concepto:', value: receipt.concepto, bold: true, color: '#dc2626' },
+                { label: 'Forma de Pago:', value: receipt.metodoPago, bold: false, color: '#18181b' },
+              ].map((row) => (
+                <div
+                  key={row.label}
+                  style={{
+                    display: 'flex',
+                    justifyContent: 'space-between',
+                    padding: '5px 0',
+                    borderBottom: '1px solid #f4f4f5',
+                  }}
+                >
+                  <span style={{ color: '#71717a', fontWeight: 500 }}>{row.label}</span>
+                  <span
+                    style={{
+                      fontWeight: row.bold ? 700 : 600,
+                      color: row.color,
+                      textAlign: 'right',
+                    }}
+                  >
+                    {row.value}
+                  </span>
+                </div>
+              ))}
             </div>
 
             {/* Amount Box */}
-            <div className="rounded-lg bg-zinc-100 border border-zinc-200 p-4 mb-4 flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wide text-zinc-600">
+            <div
+              style={{
+                borderRadius: '8px',
+                backgroundColor: '#f4f4f5',
+                border: '1px solid #e4e4e7',
+                padding: '16px',
+                marginBottom: '16px',
+                display: 'flex',
+                alignItems: 'center',
+                justifyContent: 'space-between',
+              }}
+            >
+              <span
+                style={{
+                  fontSize: '12px',
+                  fontWeight: 700,
+                  textTransform: 'uppercase',
+                  letterSpacing: '0.04em',
+                  color: '#52525b',
+                }}
+              >
                 Total Abonado
               </span>
-              <span className="text-2xl font-extrabold text-zinc-900">
+              <span style={{ fontSize: '24px', fontWeight: 800, color: '#18181b' }}>
                 {formatARS(receipt.montoAbonado)}
               </span>
             </div>
 
             {/* Updated Balance & Next Due Date */}
-            <div className="grid grid-cols-2 gap-3 text-xs pt-2 border-t border-zinc-200">
-              <div className="bg-zinc-50 rounded-lg p-2.5 border border-zinc-200">
-                <span className="block text-[10px] text-zinc-500 uppercase font-semibold">
+            <div
+              style={{
+                display: 'grid',
+                gridTemplateColumns: '1fr 1fr',
+                gap: '12px',
+                fontSize: '12px',
+                paddingTop: '8px',
+                borderTop: '1px solid #e4e4e7',
+              }}
+            >
+              <div
+                style={{
+                  backgroundColor: '#fafafa',
+                  borderRadius: '8px',
+                  padding: '10px',
+                  border: '1px solid #e4e4e7',
+                }}
+              >
+                <span
+                  style={{
+                    display: 'block',
+                    fontSize: '10px',
+                    color: '#71717a',
+                    textTransform: 'uppercase',
+                    fontWeight: 600,
+                  }}
+                >
                   Saldo Pendiente
                 </span>
-                <span className="text-sm font-bold text-zinc-900">
+                <span style={{ fontSize: '14px', fontWeight: 700, color: '#18181b' }}>
                   {formatARS(receipt.saldoPendienteActualizado)}
                 </span>
               </div>
-              <div className="bg-zinc-50 rounded-lg p-2.5 border border-zinc-200">
-                <span className="block text-[10px] text-zinc-500 uppercase font-semibold">
+              <div
+                style={{
+                  backgroundColor: '#fafafa',
+                  borderRadius: '8px',
+                  padding: '10px',
+                  border: '1px solid #e4e4e7',
+                }}
+              >
+                <span
+                  style={{
+                    display: 'block',
+                    fontSize: '10px',
+                    color: '#71717a',
+                    textTransform: 'uppercase',
+                    fontWeight: 600,
+                  }}
+                >
                   Próximo Vencimiento
                 </span>
-                <span className="text-sm font-bold text-zinc-900">
+                <span style={{ fontSize: '14px', fontWeight: 700, color: '#18181b' }}>
                   {receipt.proximoVencimiento
                     ? formatDateAR(receipt.proximoVencimiento)
                     : 'CANCELADO'}
@@ -198,7 +309,15 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ receipt, onClose }) 
               </div>
             </div>
 
-            <p className="text-[10px] text-center text-zinc-400 mt-5">
+            <p
+              style={{
+                fontSize: '10px',
+                textAlign: 'center',
+                color: '#a1a1aa',
+                marginTop: '20px',
+                marginBottom: 0,
+              }}
+            >
               Documento no válido como factura fiscal • Comprobante interno Layus Motors
             </p>
           </div>
@@ -206,21 +325,18 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ receipt, onClose }) 
 
         {/* Action Buttons */}
         <div className="p-5 pt-3 bg-white border-t border-zinc-200 space-y-2.5">
-          <a
-            href={buildWhatsAppUrl(receipt.clienteTelefono, whatsappMessage)}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors shadow-md shadow-emerald-600/20"
-          >
-            <MessageCircle className="w-4 h-4" />
-            Enviar Resumen por WhatsApp
-          </a>
+          {exportError && (
+            <div className="rounded-xl bg-rose-50 border border-rose-200 px-3 py-2 text-xs text-rose-700">
+              {exportError}
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-2.5">
             <button
+              type="button"
               onClick={handleDownloadPNG}
               disabled={exporting !== null}
-              className="py-2.5 px-3 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-xs font-medium text-zinc-800 flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+              className="py-2.5 px-3 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
             >
               {exporting === 'png' ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -230,9 +346,10 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ receipt, onClose }) 
               Descargar Imagen (PNG)
             </button>
             <button
+              type="button"
               onClick={handleDownloadPDF}
               disabled={exporting !== null}
-              className="py-2.5 px-3 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-xs font-medium text-zinc-800 flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
+              className="py-2.5 px-3 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer disabled:opacity-50"
             >
               {exporting === 'pdf' ? (
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
@@ -242,6 +359,16 @@ export const ReceiptModal: React.FC<ReceiptModalProps> = ({ receipt, onClose }) 
               Descargar PDF
             </button>
           </div>
+
+          <a
+            href={buildWhatsAppUrl(receipt.clienteTelefono, whatsappMessage)}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="w-full py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors shadow-md shadow-emerald-600/20"
+          >
+            <MessageCircle className="w-4 h-4" />
+            Enviar Resumen por WhatsApp
+          </a>
         </div>
       </div>
     </div>
