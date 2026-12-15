@@ -10,6 +10,7 @@ import {
   saveVehicle,
   subscribeOperations,
   subscribeVehicles,
+  updateOperation,
 } from './services/dataService';
 import {
   AppTab,
@@ -227,7 +228,11 @@ export function App() {
   };
 
   const handleUpdateCost = async (op: ClientOperation, newCost: number) => {
-    await saveOperation({ ...op, vehiculoCosto: Math.max(0, newCost) });
+    await updateOperation({ ...op, vehiculoCosto: Math.max(0, newCost) });
+  };
+
+  const handleEditOperation = async (updatedOp: ClientOperation) => {
+    await updateOperation(updatedOp);
   };
 
   if (isPublicRoute) {
@@ -309,6 +314,7 @@ export function App() {
           onApprovePayment={handleApprovePayment}
           onUpdateNotes={handleUpdateNotes}
           onUpdateCost={handleUpdateCost}
+          onUpdateOperation={handleEditOperation}
         />
       )}
 

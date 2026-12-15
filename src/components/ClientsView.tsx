@@ -14,6 +14,7 @@ import {
   Sparkles,
   Clock,
   AlertTriangle,
+  Edit3,
 } from 'lucide-react';
 import {
   ClientAccountGroup,
@@ -28,6 +29,8 @@ import { buildWhatsAppUrl, formatARS, formatDateAR } from '../utils/formatters';
 import { ApprovePaymentModal } from './ApprovePaymentModal';
 import { ReceiptModal } from './ReceiptModal';
 import { NewOperationModal, PrefillSaleData } from './NewOperationModal';
+import { EditInstallmentModal } from './EditInstallmentModal';
+import { EditOperationModal } from './EditOperationModal';
 
 interface ClientsViewProps {
   operations: ClientOperation[];
@@ -53,6 +56,7 @@ interface ClientsViewProps {
   ) => Promise<PaymentReceipt>;
   onUpdateNotes: (operation: ClientOperation, notes: string) => Promise<void>;
   onUpdateCost: (operation: ClientOperation, newCost: number) => Promise<void>;
+  onUpdateOperation: (updatedOperation: ClientOperation) => Promise<void>;
 }
 
 type GroupFilter = 'todos' | ClientAccountGroup;
@@ -68,6 +72,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   onApprovePayment,
   onUpdateNotes,
   onUpdateCost,
+  onUpdateOperation,
 }) => {
   const [groupFilter, setGroupFilter] = useState<GroupFilter>('todos');
   const [search, setSearch] = useState('');
@@ -76,6 +81,12 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
     op: ClientOperation;
     cuota: Installment;
   } | null>(null);
+  const [editingInstallment, setEditingInstallment] = useState<{
+    op: ClientOperation;
+    cuota: Installment;
+  } | null>(null);
+  const [editingOperation, setEditingOperation] =
+    useState<ClientOperation | null>(null);
   const [activeReceipt, setActiveReceipt] = useState<PaymentReceipt | null>(null);
   const [editingNotes, setEditingNotes] = useState<string | null>(null);
   const [editingCost, setEditingCost] = useState<string | null>(null);
@@ -325,18 +336,28 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     </p>
                   </div>
 
-                  <a
-                    href={buildWhatsAppUrl(
-                      selectedItem.op.clienteTelefono,
-                      `Hola ${selectedItem.op.clienteNombre}, te saludamos de *Layus Motors* (Termas de Río Hondo).`
-                    )}
-                    target="_blank"
-                    rel="noopener noreferrer"
-                    className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors shadow-xs"
-                  >
-                    <MessageCircle className="w-3.5 h-3.5" />
-                    Contactar WhatsApp
-                  </a>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() => setEditingOperation(selectedItem.op)}
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-zinc-800 text-xs font-semibold transition-colors cursor-pointer"
+                    >
+                      <Edit3 className="w-3.5 h-3.5 text-[#DC2626]" />
+                      Editar Operación
+                    </button>
+                    <a
+                      href={buildWhatsAppUrl(
+                        selectedItem.op.clienteTelefono,
+                        `Hola ${selectedItem.op.clienteNombre}, te saludamos de *Layus Motors* (Termas de Río Hondo).`
+                      )}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center justify-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors shadow-xs"
+                    >
+                      <MessageCircle className="w-3.5 h-3.5" />
+                      Contactar WhatsApp
+                    </a>
+                  </div>
                 </div>
 
                 {/* Contact & Legal Info */}
@@ -649,6 +670,19 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                         </div>
 
                         <div className="flex items-center gap-2 self-end sm:self-center">
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setEditingInstallment({
+                                op: selectedItem.op,
+                                cuota,
+                              })
+                            }
+                            className="p-2 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-200 text-zinc-500 hover:text-zinc-900 transition-colors cursor-pointer shadow-xs"
+                            title="Editar cuota (fecha, monto o estado)"
+                          >
+                            <Edit3 className="w-3.5 h-3.5" />
+                          </button>
                           {isPaid ? (
                             <button
                               onClick={() =>
@@ -724,6 +758,38 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
         <ReceiptModal
           receipt={activeReceipt}
           onClose={() => setActiveReceipt(null)}
+        />
+      )}
+
+      {editingInstallment && (
+        <EditInstallmentModal
+          operation={editingInstallment.op}
+          installment={editingInstallment.cuota}
+          onClose={() => setEditingInstallment(null)}
+          onSave={async (updatedCuota) => {
+            const updatedCuotas = editingInstallment.op.cuotas.map((c) =>
+              c.numero === updatedCuota.numero ? updatedCuota : c
+            );
+            const newSaldoFinanciado = updatedCuotas.reduce(
+              (acc, c) => acc + c.monto,
+              0
+            );
+            await onUpdateOperation({
+              ...editingInstallment.op,
+              cuotas: updatedCuotas,
+              saldoFinanciado: newSaldoFinanciado,
+              precioTotal:
+                editingInstallment.op.entregaInicial + newSaldoFinanciado,
+            });
+          }}
+        />
+      )}
+
+      {editingOperation && (
+        <EditOperationModal
+          operation={editingOperation}
+          onClose={() => setEditingOperation(null)}
+          onSave={onUpdateOperation}
         />
       )}
     </div>

@@ -7,6 +7,8 @@ import {
   onSnapshot,
   runTransaction,
   setDoc,
+  updateDoc,
+  UpdateData,
   writeBatch,
 } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from '../config/firebase';
@@ -357,6 +359,28 @@ export async function saveOperation(operation: ClientOperation): Promise<void> {
 
   if (isFirebaseConfigured && db) {
     await setDoc(doc(db, 'operations', updated.id), sanitizeForFirestore(updated));
+    return;
+  }
+
+  const list = readLocal<ClientOperation[]>(LS_OPERATIONS_KEY, []);
+  const idx = list.findIndex((o) => o.id === updated.id);
+  if (idx >= 0) {
+    list[idx] = updated;
+  } else {
+    list.unshift(updated);
+  }
+  writeLocal(LS_OPERATIONS_KEY, list);
+}
+
+export async function updateOperation(operation: ClientOperation): Promise<void> {
+  const updated: ClientOperation = {
+    ...operation,
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (isFirebaseConfigured && db) {
+    const clean = sanitizeForFirestore(updated) as unknown as UpdateData<ClientOperation>;
+    await updateDoc(doc(db, 'operations', updated.id), clean);
     return;
   }
 
