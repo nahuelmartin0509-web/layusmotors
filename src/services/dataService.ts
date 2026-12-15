@@ -13,12 +13,13 @@ import {
 } from 'firebase/firestore';
 import { db, isFirebaseConfigured } from '../config/firebase';
 import { SEED_OPERATIONS, SEED_VEHICLES } from '../data/seedData';
-import { ClientOperation, PublicCatalogVehicle, Vehicle } from '../types';
+import { CashSale, ClientOperation, PublicCatalogVehicle, Vehicle } from '../types';
 
 const LS_VEHICLES_KEY = 'layus_motors_vehicles_v1';
 const LS_PUBLIC_CATALOG_KEY = 'layus_motors_public_catalog_v1';
 const LS_PUBLIC_WHATSAPP_KEY = 'layus_motors_public_whatsapp_v1';
 const LS_OPERATIONS_KEY = 'layus_motors_operations_v1';
+const LS_CASH_SALES_KEY = 'layus_motors_cash_sales_v1';
 const LS_RECEIPT_COUNTER_KEY = 'layus_motors_receipt_counter_v1';
 const LS_SEEDED_KEY = 'layus_motors_seeded_v1';
 const LOCAL_SYNC_EVENT = 'layus-local-sync';
@@ -404,6 +405,60 @@ export async function deleteOperation(operationId: string): Promise<void> {
     (o) => o.id !== operationId
   );
   writeLocal(LS_OPERATIONS_KEY, list);
+}
+
+export function subscribeCashSales(
+  callback: (sales: CashSale[]) => void
+): () => void {
+  if (isFirebaseConfigured && db) {
+    return onSnapshot(collection(db, 'cash_sales'), (snap) => {
+      const list = snap.docs.map((d) => d.data() as CashSale);
+      list.sort((a, b) => b.fechaVenta.localeCompare(a.fechaVenta));
+      callback(list);
+    });
+  }
+
+  const emit = () => {
+    const list = readLocal<CashSale[]>(LS_CASH_SALES_KEY, []);
+    list.sort((a, b) => b.fechaVenta.localeCompare(a.fechaVenta));
+    callback(list);
+  };
+  emit();
+  window.addEventListener(LOCAL_SYNC_EVENT, emit);
+  return () => window.removeEventListener(LOCAL_SYNC_EVENT, emit);
+}
+
+export async function saveCashSale(sale: CashSale): Promise<void> {
+  const updated: CashSale = {
+    ...sale,
+    updatedAt: new Date().toISOString(),
+  };
+
+  if (isFirebaseConfigured && db) {
+    await setDoc(doc(db, 'cash_sales', updated.id), sanitizeForFirestore(updated));
+    return;
+  }
+
+  const list = readLocal<CashSale[]>(LS_CASH_SALES_KEY, []);
+  const idx = list.findIndex((s) => s.id === updated.id);
+  if (idx >= 0) {
+    list[idx] = updated;
+  } else {
+    list.unshift(updated);
+  }
+  writeLocal(LS_CASH_SALES_KEY, list);
+}
+
+export async function deleteCashSale(saleId: string): Promise<void> {
+  if (isFirebaseConfigured && db) {
+    await deleteDoc(doc(db, 'cash_sales', saleId));
+    return;
+  }
+
+  const list = readLocal<CashSale[]>(LS_CASH_SALES_KEY, []).filter(
+    (s) => s.id !== saleId
+  );
+  writeLocal(LS_CASH_SALES_KEY, list);
 }
 
 export async function getNextReceiptNumber(): Promise<number> {

@@ -1,4 +1,5 @@
 import {
+  CashSale,
   ClientAccountGroup,
   ClientOperation,
   Installment,
@@ -26,6 +27,8 @@ export interface OperationSummary {
   capitalFaltanteReal: number;
   porcentajeRecuperado: number;
   capital100Recuperado: boolean;
+  gananciaRealCobrada: number;
+  roiPorcentaje: number;
   desglosePorCuota: Record<number, InstallmentBreakdown>;
 }
 
@@ -129,6 +132,9 @@ export function getOperationSummary(
       ? Math.min(100, Math.round((capitalRecuperadoReal / costoTotal) * 100))
       : 100;
   const capital100Recuperado = capitalFaltanteReal <= 0;
+  const gananciaRealCobrada = Math.max(0, totalIngresadoReal - costoTotal);
+  const roiPorcentaje =
+    costoTotal > 0 ? Math.round((gananciaFinanciadaTotal / costoTotal) * 100) : 0;
 
   const desglosePorCuota = computeInstallmentBreakdowns(
     costoTotal,
@@ -154,6 +160,8 @@ export function getOperationSummary(
     capitalFaltanteReal,
     porcentajeRecuperado,
     capital100Recuperado,
+    gananciaRealCobrada,
+    roiPorcentaje,
     desglosePorCuota,
   };
 }
@@ -171,6 +179,19 @@ export interface DashboardMetrics {
   saldoPendienteTotal: number;
   gananciaContadoTotal: number;
   gananciaFinanciadaTotal: number;
+  // Ganancia Unificada (Contado + Financiación real cobrada)
+  gananciaContadoMes: number;
+  gananciaFinanciacionCobradaMes: number;
+  gananciaUnificadaMes: number;
+  cantidadVentasContadoMes: number;
+  gananciaContadoHistorico: number;
+  gananciaFinanciacionCobradaHistorico: number;
+  gananciaUnificadaHistorico: number;
+  cantidadVentasContadoHistorico: number;
+  // Resumen de Capital Global
+  inversionTotalGlobal: number;
+  capitalRecuperadoGlobal: number;
+  gananciaProyectadaPendienteGlobal: number;
   alertasVencidas: Array<{ op: ClientOperation; cuota: Installment; diasAtraso: number }>;
   alertasProximas: Array<{ op: ClientOperation; cuota: Installment; diasRestantes: number }>;
   clientesConSaldo: Array<{ op: ClientOperation; summary: OperationSummary }>;
@@ -194,6 +215,7 @@ const MESES_ES = [
 export function computeDashboardMetrics(
   operations: ClientOperation[],
   vehicles: Vehicle[],
+  cashSales: CashSale[] = [],
   today: string = getTodayISO()
 ): DashboardMetrics {
   const currentYearMonth = today.slice(0, 7); // YYYY-MM
@@ -213,6 +235,11 @@ export function computeDashboardMetrics(
   let gananciaContadoTotal = 0;
   let gananciaFinanciadaTotal = 0;
 
+  let gananciaFinanciacionCobradaHistorico = 0;
+  let inversionTotalGlobal = 0;
+  let capitalRecuperadoGlobal = 0;
+  let gananciaProyectadaPendienteGlobal = 0;
+
   const alertasVencidas: DashboardMetrics['alertasVencidas'] = [];
   const alertasProximas: DashboardMetrics['alertasProximas'] = [];
   const clientesConSaldo: DashboardMetrics['clientesConSaldo'] = [];
@@ -228,6 +255,9 @@ export function computeDashboardMetrics(
 
     gananciaContadoTotal += summary.gananciaContadoEstimada;
     gananciaFinanciadaTotal += summary.gananciaFinanciadaTotal;
+    gananciaFinanciacionCobradaHistorico += summary.gananciaRealCobrada;
+    inversionTotalGlobal += summary.costoTotal;
+    capitalRecuperadoGlobal += summary.capitalRecuperadoReal;
 
     for (const cuota of op.cuotas) {
       const breakdown = summary.desglosePorCuota[cuota.numero] || {
@@ -258,6 +288,7 @@ export function computeDashboardMetrics(
       }
 
       if (cuota.estado === 'pendiente') {
+        gananciaProyectadaPendienteGlobal += breakdown.montoGanancia;
         const diff = diffDaysISO(cuota.fechaVencimiento, today);
         if (diff < 0) {
           alertasVencidas.push({ op, cuota, diasAtraso: Math.abs(diff) });
@@ -267,6 +298,28 @@ export function computeDashboardMetrics(
       }
     }
   }
+
+  let gananciaContadoMes = 0;
+  let cantidadVentasContadoMes = 0;
+  let gananciaContadoHistorico = 0;
+  const cantidadVentasContadoHistorico = cashSales.length;
+
+  for (const sale of cashSales) {
+    const net = sale.gananciaNeta ?? (sale.precioVenta - sale.costoInversion);
+    gananciaContadoHistorico += net;
+    inversionTotalGlobal += sale.costoInversion || 0;
+    capitalRecuperadoGlobal += sale.costoInversion || 0; // Contado recupera 100% del costo en el acto
+
+    if (sale.fechaVenta.startsWith(currentYearMonth)) {
+      gananciaContadoMes += net;
+      cantidadVentasContadoMes += 1;
+    }
+  }
+
+  const gananciaFinanciacionCobradaMes = cobradoGananciaMes;
+  const gananciaUnificadaMes = gananciaContadoMes + gananciaFinanciacionCobradaMes;
+  const gananciaUnificadaHistorico =
+    gananciaContadoHistorico + gananciaFinanciacionCobradaHistorico;
 
   void vehicles;
 
@@ -287,6 +340,17 @@ export function computeDashboardMetrics(
     saldoPendienteTotal,
     gananciaContadoTotal,
     gananciaFinanciadaTotal,
+    gananciaContadoMes,
+    gananciaFinanciacionCobradaMes,
+    gananciaUnificadaMes,
+    cantidadVentasContadoMes,
+    gananciaContadoHistorico,
+    gananciaFinanciacionCobradaHistorico,
+    gananciaUnificadaHistorico,
+    cantidadVentasContadoHistorico,
+    inversionTotalGlobal,
+    capitalRecuperadoGlobal,
+    gananciaProyectadaPendienteGlobal,
     alertasVencidas,
     alertasProximas,
     clientesConSaldo,

@@ -2,18 +2,22 @@ import React, { useEffect, useState } from 'react';
 import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import { auth, isFirebaseConfigured } from './config/firebase';
 import {
+  deleteCashSale,
   deleteVehicle,
   ensureSeedData,
   getNextReceiptNumber,
   resetSeedData,
+  saveCashSale,
   saveOperation,
   saveVehicle,
+  subscribeCashSales,
   subscribeOperations,
   subscribeVehicles,
   updateOperation,
 } from './services/dataService';
 import {
   AppTab,
+  CashSale,
   ClientOperation,
   PaymentMethod,
   PaymentReceipt,
@@ -24,6 +28,7 @@ import { LoginScreen } from './components/LoginScreen';
 import { Layout } from './components/Layout';
 import { DashboardView } from './components/DashboardView';
 import { CatalogView } from './components/CatalogView';
+import { CashSalesView } from './components/CashSalesView';
 import { ClientsView } from './components/ClientsView';
 import { QuoterView } from './components/QuoterView';
 import { PrefillSaleData } from './components/NewOperationModal';
@@ -51,6 +56,7 @@ export function App() {
 
   const [vehicles, setVehicles] = useState<Vehicle[]>([]);
   const [operations, setOperations] = useState<ClientOperation[]>([]);
+  const [cashSales, setCashSales] = useState<CashSale[]>([]);
   const [activeTab, setActiveTab] = useState<AppTab>('dashboard');
   const [selectedOperationId, setSelectedOperationId] = useState<string | null>(
     'op-perez-fabricio'
@@ -77,15 +83,18 @@ export function App() {
 
     let unsubV: (() => void) | undefined;
     let unsubO: (() => void) | undefined;
+    let unsubC: (() => void) | undefined;
 
     ensureSeedData().then(() => {
       unsubV = subscribeVehicles(setVehicles);
       unsubO = subscribeOperations(setOperations);
+      unsubC = subscribeCashSales(setCashSales);
     });
 
     return () => {
       unsubV?.();
       unsubO?.();
+      unsubC?.();
     };
   }, [isAuthenticated, isPublicRoute]);
 
@@ -235,6 +244,73 @@ export function App() {
     await updateOperation(updatedOp);
   };
 
+  const handleCreateCashSale = async (
+    sale: CashSale,
+    emitReceipt: boolean,
+    addPermutaToStock: boolean
+  ): Promise<PaymentReceipt | null> => {
+    let reciboNumero: number | undefined;
+    if (emitReceipt) {
+      reciboNumero = await getNextReceiptNumber();
+    }
+
+    const finalSale: CashSale = {
+      ...sale,
+      ...(reciboNumero ? { reciboNumero } : {}),
+    };
+    await saveCashSale(finalSale);
+
+    // Mark catalog vehicle as vendido if linked
+    const catalogVehicle = vehicles.find((v) => v.id === sale.vehiculoId);
+    if (catalogVehicle) {
+      await saveVehicle({
+        ...catalogVehicle,
+        estado: 'vendido',
+        operacionId: sale.id,
+        reserva: undefined,
+      });
+    }
+
+    // Add trade-in vehicle to stock if checked
+    if (addPermutaToStock && sale.permuta?.descripcion) {
+      const now = new Date().toISOString();
+      await saveVehicle({
+        id: sale.permuta.vehiculoStockId || `veh-permuta-${Date.now()}`,
+        nombre: sale.permuta.descripcion,
+        modelo: sale.permuta.descripcion,
+        anio: new Date().getFullYear(),
+        kilometraje: '',
+        detalles: `Tomado en permuta (venta de contado) a ${sale.clienteNombre}. Ajustar precio de venta.`,
+        fotos: [],
+        costo: sale.permuta.valorToma,
+        precioContado: sale.permuta.valorToma,
+        estado: 'disponible',
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+
+    if (emitReceipt && reciboNumero) {
+      return {
+        reciboNumero,
+        fechaEmision: new Date().toISOString(),
+        clienteNombre: finalSale.clienteNombre,
+        clienteDni: finalSale.clienteDni || '—',
+        clienteTelefono: finalSale.clienteTelefono || '',
+        vehiculoNombre: finalSale.vehiculoNombre,
+        concepto: 'Venta de Contado (100% Abonada)',
+        montoAbonado: finalSale.precioVenta,
+        metodoPago: (finalSale.metodoPago === 'Permuta + Efectivo'
+          ? 'Efectivo'
+          : finalSale.metodoPago) as PaymentMethod,
+        saldoPendienteActualizado: 0,
+        proximoVencimiento: null,
+      };
+    }
+
+    return null;
+  };
+
   if (isPublicRoute) {
     return (
       <PublicCatalogView
@@ -258,7 +334,7 @@ export function App() {
     return <LoginScreen onDemoLogin={handleDemoLogin} />;
   }
 
-  const dashboardMetrics = computeDashboardMetrics(operations, vehicles);
+  const dashboardMetrics = computeDashboardMetrics(operations, vehicles, cashSales);
   const alertCount =
     dashboardMetrics.alertasVencidas.length + dashboardMetrics.alertasProximas.length;
 
@@ -274,11 +350,21 @@ export function App() {
         <DashboardView
           operations={operations}
           vehicles={vehicles}
+          cashSales={cashSales}
           onSelectOperation={(opId) => {
             setSelectedOperationId(opId);
             setActiveTab('clientes');
           }}
           onNavigateTab={(tab) => setActiveTab(tab)}
+        />
+      )}
+
+      {activeTab === 'contado' && (
+        <CashSalesView
+          sales={cashSales}
+          vehicles={vehicles}
+          onCreateCashSale={handleCreateCashSale}
+          onDeleteCashSale={deleteCashSale}
         />
       )}
 

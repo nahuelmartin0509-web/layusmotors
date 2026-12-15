@@ -130,4 +130,27 @@ export interface PaymentReceipt {
 
 export type ClientAccountGroup = 'al_dia' | 'atrasado' | 'cancelado';
 
-export type AppTab = 'dashboard' | 'catalogo' | 'clientes' | 'cotizador';
+export type CashSalePaymentMethod = PaymentMethod | 'Permuta + Efectivo';
+
+export interface CashSale {
+  id: string;
+  fechaVenta: string; // YYYY-MM-DD
+  vehiculoId: string; // 'manual' o ID de vehículo del catálogo
+  vehiculoNombre: string;
+  costoInversion: number;
+  precioVenta: number;
+  gananciaNeta: number;
+  roiPorcentaje: number;
+  clienteNombre: string;
+  clienteDni?: string;
+  clienteTelefono?: string;
+  metodoPago: CashSalePaymentMethod;
+  entregaEfectivo?: number;
+  permuta?: TradeInPermuta | null;
+  observaciones?: string;
+  reciboNumero?: number;
+  createdAt: string;
+  updatedAt: string;
+}
+
+export type AppTab = 'dashboard' | 'catalogo' | 'contado' | 'clientes' | 'cotizador';

@@ -457,6 +457,36 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   </div>
                 </div>
 
+                {/* Trio Explícito: Inversión vs. Recuperado vs. Ganancia */}
+                <div className="grid grid-cols-3 gap-2.5 rounded-xl bg-zinc-50 border border-zinc-200 p-3 text-center text-xs">
+                  <div>
+                    <span className="block text-[10px] text-zinc-500 uppercase font-medium">
+                      Inversión Total
+                    </span>
+                    <span className="font-bold text-zinc-900 mt-0.5 block">
+                      {formatARS(selectedItem.summary.costoTotal)}
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] text-blue-700 uppercase font-medium">
+                      Recuperado
+                    </span>
+                    <span className="font-bold text-blue-700 mt-0.5 block">
+                      {formatARS(selectedItem.summary.capitalRecuperadoReal)} (
+                      {selectedItem.summary.porcentajeRecuperado}%)
+                    </span>
+                  </div>
+                  <div>
+                    <span className="block text-[10px] text-emerald-700 uppercase font-medium">
+                      Ganancia (ROI {selectedItem.summary.roiPorcentaje}%)
+                    </span>
+                    <span className="font-extrabold text-emerald-600 mt-0.5 block">
+                      {formatARS(selectedItem.summary.gananciaRealCobrada)} /{' '}
+                      {formatARS(selectedItem.summary.gananciaFinanciadaTotal)}
+                    </span>
+                  </div>
+                </div>
+
                 {/* Permuta Detail if present */}
                 {selectedItem.op.permuta && (
                   <div className="rounded-xl bg-blue-50 border border-blue-200 px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">

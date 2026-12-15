@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import {
   TrendingUp,
   Wallet,
@@ -9,25 +9,30 @@ import {
   ArrowUpRight,
   CalendarClock,
   DollarSign,
+  Layers,
+  Banknote,
 } from 'lucide-react';
-import { ClientOperation, Vehicle } from '../types';
+import { CashSale, ClientOperation, Vehicle } from '../types';
 import { computeDashboardMetrics } from '../utils/finance';
 import { buildWhatsAppUrl, formatARS, formatDateAR } from '../utils/formatters';
 
 interface DashboardViewProps {
   operations: ClientOperation[];
   vehicles: Vehicle[];
+  cashSales: CashSale[];
   onSelectOperation: (operationId: string) => void;
-  onNavigateTab: (tab: 'catalogo' | 'clientes' | 'cotizador') => void;
+  onNavigateTab: (tab: 'catalogo' | 'contado' | 'clientes' | 'cotizador') => void;
 }
 
 export const DashboardView: React.FC<DashboardViewProps> = ({
   operations,
   vehicles,
+  cashSales,
   onSelectOperation,
   onNavigateTab,
 }) => {
-  const metrics = computeDashboardMetrics(operations, vehicles);
+  const [profitScope, setProfitScope] = useState<'mes' | 'historico'>('mes');
+  const metrics = computeDashboardMetrics(operations, vehicles, cashSales);
 
   const porcentajeCobroMes =
     metrics.proyectadoMesActual > 0
@@ -40,6 +45,32 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
   const disponiblesCount = vehicles.filter((v) => v.estado === 'disponible').length;
   const senadosCount = vehicles.filter((v) => v.estado === 'senado').length;
+
+  const gananciaContadoScope =
+    profitScope === 'mes'
+      ? metrics.gananciaContadoMes
+      : metrics.gananciaContadoHistorico;
+  const gananciaFinanciacionScope =
+    profitScope === 'mes'
+      ? metrics.gananciaFinanciacionCobradaMes
+      : metrics.gananciaFinanciacionCobradaHistorico;
+  const gananciaUnificadaScope =
+    profitScope === 'mes'
+      ? metrics.gananciaUnificadaMes
+      : metrics.gananciaUnificadaHistorico;
+  const cantContadoScope =
+    profitScope === 'mes'
+      ? metrics.cantidadVentasContadoMes
+      : metrics.cantidadVentasContadoHistorico;
+  const porcentajeRecuperadoGlobal =
+    metrics.inversionTotalGlobal > 0
+      ? Math.min(
+          100,
+          Math.round(
+            (metrics.capitalRecuperadoGlobal / metrics.inversionTotalGlobal) * 100
+          )
+        )
+      : 100;
 
   return (
     <div className="space-y-6">
@@ -54,7 +85,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <span className="text-zinc-900 font-semibold">{metrics.mesActualLabel}</span>
           </p>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2">
           <button
             onClick={() => onNavigateTab('cotizador')}
             className="px-3.5 py-2 rounded-xl bg-white hover:bg-zinc-50 border border-zinc-200 text-xs font-medium text-zinc-700 transition-colors cursor-pointer shadow-xs"
@@ -62,10 +93,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             Cotizador Rápido
           </button>
           <button
+            onClick={() => onNavigateTab('contado')}
+            className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white transition-colors cursor-pointer shadow-md shadow-emerald-600/20"
+          >
+            + Venta de Contado
+          </button>
+          <button
             onClick={() => onNavigateTab('clientes')}
             className="px-3.5 py-2 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-xs font-semibold text-white transition-colors cursor-pointer shadow-md shadow-[#DC2626]/20"
           >
-            + Nueva Venta / Financiación
+            + Nueva Financiación
           </button>
         </div>
       </div>
@@ -197,6 +234,127 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 +{formatARS(Math.max(0, diferenciaFinanciacion))}
               </span>
             </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Rentabilidad Unificada + Resumen de Capital Global */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+        {/* Rentabilidad Unificada */}
+        <div className="lg:col-span-7 bg-white border border-zinc-200 rounded-2xl p-5 shadow-xs space-y-4">
+          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+            <div>
+              <h2 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
+                <Banknote className="w-4 h-4 text-emerald-600" />
+                Rentabilidad Unificada (Ganancia Real en Mano)
+              </h2>
+              <p className="text-xs text-zinc-500">
+                Suma de ganancia por ventas de contado + porción de ganancia real ya cobrada en cuotas
+              </p>
+            </div>
+            <div className="inline-flex items-center bg-zinc-100 border border-zinc-200 p-1 rounded-xl self-start">
+              <button
+                type="button"
+                onClick={() => setProfitScope('mes')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  profitScope === 'mes'
+                    ? 'bg-zinc-900 text-white'
+                    : 'text-zinc-600 hover:text-zinc-900'
+                }`}
+              >
+                Mes Actual
+              </button>
+              <button
+                type="button"
+                onClick={() => setProfitScope('historico')}
+                className={`px-3 py-1.5 rounded-lg text-xs font-medium transition-colors cursor-pointer ${
+                  profitScope === 'historico'
+                    ? 'bg-zinc-900 text-white'
+                    : 'text-zinc-600 hover:text-zinc-900'
+                }`}
+              >
+                Histórico
+              </button>
+            </div>
+          </div>
+
+          <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
+            <div className="rounded-xl bg-zinc-50 border border-zinc-200 p-3.5">
+              <span className="text-[11px] font-medium text-zinc-500 block">
+                Ganancia Ventas Contado
+              </span>
+              <span className="text-lg font-extrabold text-zinc-900 mt-1 block">
+                {formatARS(gananciaContadoScope)}
+              </span>
+              <span className="text-[10px] text-zinc-500">
+                {cantContadoScope} {cantContadoScope === 1 ? 'operación' : 'operaciones'}
+              </span>
+            </div>
+
+            <div className="rounded-xl bg-zinc-50 border border-zinc-200 p-3.5">
+              <span className="text-[11px] font-medium text-zinc-500 block">
+                Ganancia Real Financiación
+              </span>
+              <span className="text-lg font-extrabold text-zinc-900 mt-1 block">
+                {formatARS(gananciaFinanciacionScope)}
+              </span>
+              <span className="text-[10px] text-zinc-500">
+                Solo excedente sobre costo
+              </span>
+            </div>
+
+            <div className="rounded-xl bg-emerald-50 border border-emerald-200 p-3.5">
+              <span className="text-[11px] font-semibold text-emerald-800 block">
+                Ganancia Total Unificada
+              </span>
+              <span className="text-xl font-extrabold text-emerald-700 mt-1 block">
+                {formatARS(gananciaUnificadaScope)}
+              </span>
+              <span className="text-[10px] text-emerald-700/80">
+                {profitScope === 'mes' ? metrics.mesActualLabel : 'Acumulado total'}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Resumen de Capital Global */}
+        <div className="lg:col-span-5 bg-white border border-zinc-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between space-y-4">
+          <div>
+            <h2 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
+              <Layers className="w-4 h-4 text-blue-600" />
+              Resumen de Capital (Inversión vs. Recuperado)
+            </h2>
+            <p className="text-xs text-zinc-500">
+              Estado global del capital puesto en unidades vendidas
+            </p>
+          </div>
+
+          <div className="space-y-2 text-xs">
+            <div className="flex items-center justify-between py-1 border-b border-zinc-100">
+              <span className="text-zinc-500">Inversión Total (Costo):</span>
+              <span className="font-bold text-zinc-900">
+                {formatARS(metrics.inversionTotalGlobal)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between py-1 border-b border-zinc-100">
+              <span className="text-zinc-500">Capital Ya Recuperado:</span>
+              <span className="font-bold text-blue-700">
+                {formatARS(metrics.capitalRecuperadoGlobal)} ({porcentajeRecuperadoGlobal}%)
+              </span>
+            </div>
+            <div className="flex items-center justify-between py-1">
+              <span className="text-zinc-500">Ganancia Proyectada Pendiente:</span>
+              <span className="font-bold text-emerald-600">
+                +{formatARS(metrics.gananciaProyectadaPendienteGlobal)}
+              </span>
+            </div>
+          </div>
+
+          <div className="w-full h-2 bg-zinc-100 rounded-full overflow-hidden">
+            <div
+              className="h-full bg-blue-600 rounded-full transition-all duration-500"
+              style={{ width: `${porcentajeRecuperadoGlobal}%` }}
+            />
           </div>
         </div>
       </div>

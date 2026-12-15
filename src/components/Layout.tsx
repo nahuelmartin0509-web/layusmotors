@@ -2,6 +2,7 @@ import React from 'react';
 import {
   LayoutDashboard,
   Bike,
+  Banknote,
   Users,
   Calculator,
   LogOut,
@@ -24,6 +25,7 @@ interface LayoutProps {
 const NAV_ITEMS: Array<{ id: AppTab; label: string; icon: React.ElementType }> = [
   { id: 'dashboard', label: 'Tablero', icon: LayoutDashboard },
   { id: 'catalogo', label: 'Catálogo', icon: Bike },
+  { id: 'contado', label: 'Contado', icon: Banknote },
   { id: 'clientes', label: 'Clientes', icon: Users },
   { id: 'cotizador', label: 'Cotizador', icon: Calculator },
 ];

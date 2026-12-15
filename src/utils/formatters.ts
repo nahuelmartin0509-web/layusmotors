@@ -90,6 +90,9 @@ export function diffDaysISO(targetDate: string, baseDate: string = getTodayISO()
  */
 export function buildWhatsAppUrl(phone: string, message: string): string {
   let digits = phone.replace(/\D/g, '');
+  if (!digits) {
+    return `https://wa.me/?text=${encodeURIComponent(message)}`;
+  }
   if (digits.startsWith('0')) {
     digits = digits.slice(1);
   }
