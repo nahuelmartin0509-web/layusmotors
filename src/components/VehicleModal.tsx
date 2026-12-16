@@ -1,6 +1,6 @@
 import React, { useState, useRef } from 'react';
 import { X, Upload, Trash2, Loader2, BookmarkCheck } from 'lucide-react';
-import { Vehicle, VehicleCategory, VehicleStatus } from '../types';
+import { Vehicle, VehicleOwnership, VehicleStatus } from '../types';
 import { compressImageToBase64 } from '../utils/imageCompressor';
 import { formatARS, getTodayISO } from '../utils/formatters';
 
@@ -25,13 +25,23 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({
     vehicle?.marca || vehicle?.nombre.split(/[\s-]+/)[0] || ''
   );
   const [modelo, setModelo] = useState(vehicle?.modelo || '');
-  const [categoria, setCategoria] = useState<VehicleCategory>(
+  const [categoria, setCategoria] = useState<string>(
     vehicle?.categoria || 'Moto'
+  );
+  const [modalidad, setModalidad] = useState<VehicleOwnership>(
+    vehicle?.modalidad || 'propio'
   );
   const [anio, setAnio] = useState<number>(vehicle?.anio || new Date().getFullYear());
   const [kilometraje, setKilometraje] = useState(vehicle?.kilometraje || '');
   const [detalles, setDetalles] = useState(vehicle?.detalles || '');
   const [costo, setCosto] = useState<string>(vehicle ? String(vehicle.costo) : '');
+  const [gananciaManual, setGananciaManual] = useState<string>(
+    vehicle?.gananciaConsignacion !== undefined
+      ? String(vehicle.gananciaConsignacion)
+      : vehicle?.modalidad === 'consignacion'
+        ? String(Math.max(0, vehicle.precioContado - vehicle.costo))
+        : ''
+  );
   const [precioContado, setPrecioContado] = useState<string>(
     vehicle ? String(vehicle.precioContado) : ''
   );
@@ -54,8 +64,13 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({
   const [error, setError] = useState('');
 
   const costoNum = Number(costo) || 0;
-  const precioNum = Number(precioContado) || 0;
-  const gananciaEstimada = precioNum - costoNum;
+  const gananciaManualNum = Number(gananciaManual) || 0;
+  const precioNum =
+    modalidad === 'consignacion'
+      ? Number(precioContado) || costoNum + gananciaManualNum
+      : Number(precioContado) || 0;
+  const gananciaEstimada =
+    modalidad === 'consignacion' ? gananciaManualNum : precioNum - costoNum;
 
   const handleImageUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const files = e.target.files;
@@ -106,7 +121,11 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({
         nombre: nombre.trim().toUpperCase(),
         marca: marca.trim().toUpperCase() || nombre.trim().split(/[\s-]+/)[0]?.toUpperCase(),
         modelo: modelo.trim() || nombre.trim(),
-        categoria,
+        categoria: categoria.trim() || 'Otro',
+        modalidad,
+        ...(modalidad === 'consignacion'
+          ? { gananciaConsignacion: gananciaManualNum }
+          : {}),
         anio: Number(anio) || new Date().getFullYear(),
         kilometraje: kilometraje.trim(),
         detalles: detalles.trim(),
@@ -257,18 +276,26 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({
 
             <div>
               <label className="block text-xs font-medium text-zinc-600 mb-1.5">
-                Categoría
+                Tipo / Categoría (libre o sugerido)
               </label>
-              <select
+              <input
+                type="text"
+                list="vehicle-categories-list"
                 value={categoria}
-                onChange={(e) => setCategoria(e.target.value as VehicleCategory)}
+                onChange={(e) => setCategoria(e.target.value)}
+                placeholder="Ej: Moto, Cuatriciclo, Triciclo, Celular..."
                 className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3.5 py-2.5 text-sm text-zinc-900 focus:outline-none focus:border-[#DC2626] focus:bg-white"
-              >
-                <option value="Moto">Moto</option>
-                <option value="Auto">Auto</option>
-                <option value="Monopatín">Monopatín</option>
-                <option value="Otro">Otro</option>
-              </select>
+              />
+              <datalist id="vehicle-categories-list">
+                <option value="Moto" />
+                <option value="Auto" />
+                <option value="Cuatriciclo" />
+                <option value="Triciclo" />
+                <option value="Monopatín" />
+                <option value="Camioneta" />
+                <option value="Celular" />
+                <option value="Otro" />
+              </datalist>
             </div>
 
             <div>
@@ -310,35 +337,127 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({
               </div>
             </div>
 
-            <div>
+            <div className="sm:col-span-2">
               <label className="block text-xs font-medium text-zinc-600 mb-1.5">
-                Costo del Vehículo (Inversión $) *
+                Modalidad de Stock
               </label>
-              <input
-                type="number"
-                required
-                min={0}
-                value={costo}
-                onChange={(e) => setCosto(e.target.value)}
-                placeholder="2150000"
-                className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3.5 py-2.5 text-sm text-zinc-900 focus:outline-none focus:border-[#DC2626] focus:bg-white"
-              />
+              <div className="grid grid-cols-2 gap-2">
+                <button
+                  type="button"
+                  onClick={() => setModalidad('propio')}
+                  className={`py-2 px-3 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                    modalidad === 'propio'
+                      ? 'border-zinc-900 bg-zinc-900 text-white'
+                      : 'border-zinc-200 bg-zinc-50 text-zinc-600 hover:text-zinc-900'
+                  }`}
+                >
+                  Vehículo Propio
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setModalidad('consignacion')}
+                  className={`py-2 px-3 rounded-xl border text-xs font-semibold transition-all cursor-pointer ${
+                    modalidad === 'consignacion'
+                      ? 'border-indigo-600 bg-indigo-50 text-indigo-800'
+                      : 'border-zinc-200 bg-zinc-50 text-zinc-600 hover:text-zinc-900'
+                  }`}
+                >
+                  En Consignación
+                </button>
+              </div>
             </div>
 
-            <div>
-              <label className="block text-xs font-medium text-zinc-600 mb-1.5">
-                Precio Venta de Contado ($) *
-              </label>
-              <input
-                type="number"
-                required
-                min={0}
-                value={precioContado}
-                onChange={(e) => setPrecioContado(e.target.value)}
-                placeholder="2650000"
-                className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3.5 py-2.5 text-sm text-zinc-900 focus:outline-none focus:border-[#DC2626] focus:bg-white"
-              />
-            </div>
+            {modalidad === 'propio' ? (
+              <>
+                <div>
+                  <label className="block text-xs font-medium text-zinc-600 mb-1.5">
+                    Costo del Vehículo (Inversión $) *
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    value={costo}
+                    onChange={(e) => setCosto(e.target.value)}
+                    placeholder="2150000"
+                    className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3.5 py-2.5 text-sm text-zinc-900 focus:outline-none focus:border-[#DC2626] focus:bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-zinc-600 mb-1.5">
+                    Precio Venta de Contado ($) *
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    value={precioContado}
+                    onChange={(e) => setPrecioContado(e.target.value)}
+                    placeholder="2650000"
+                    className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3.5 py-2.5 text-sm text-zinc-900 focus:outline-none focus:border-[#DC2626] focus:bg-white"
+                  />
+                </div>
+              </>
+            ) : (
+              <>
+                <div>
+                  <label className="block text-xs font-medium text-indigo-700 mb-1.5">
+                    Costo en Consignación (Costo de venta $) *
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    value={costo}
+                    onChange={(e) => {
+                      const nextCost = e.target.value;
+                      setCosto(nextCost);
+                      setPrecioContado(
+                        String((Number(nextCost) || 0) + (Number(gananciaManual) || 0))
+                      );
+                    }}
+                    placeholder="2000000"
+                    className="w-full bg-indigo-50/50 border border-indigo-200 rounded-xl px-3.5 py-2.5 text-sm text-zinc-900 focus:outline-none focus:border-indigo-600 focus:bg-white"
+                  />
+                </div>
+
+                <div>
+                  <label className="block text-xs font-medium text-emerald-700 mb-1.5">
+                    Ganancia Estimada Manual ($) *
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    value={gananciaManual}
+                    onChange={(e) => {
+                      const nextGain = e.target.value;
+                      setGananciaManual(nextGain);
+                      setPrecioContado(
+                        String((Number(costo) || 0) + (Number(nextGain) || 0))
+                      );
+                    }}
+                    placeholder="300000"
+                    className="w-full bg-emerald-50/50 border border-emerald-200 rounded-xl px-3.5 py-2.5 text-sm text-zinc-900 focus:outline-none focus:border-emerald-600 focus:bg-white"
+                  />
+                </div>
+
+                <div className="sm:col-span-2">
+                  <label className="block text-xs font-medium text-zinc-600 mb-1.5">
+                    Precio Final de Venta al Público ($)
+                  </label>
+                  <input
+                    type="number"
+                    required
+                    min={0}
+                    value={precioContado}
+                    onChange={(e) => setPrecioContado(e.target.value)}
+                    className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3.5 py-2.5 text-sm font-semibold text-zinc-900 focus:outline-none focus:border-[#DC2626] focus:bg-white"
+                  />
+                </div>
+              </>
+            )}
           </div>
 
           {/* Margen calculado en vivo */}

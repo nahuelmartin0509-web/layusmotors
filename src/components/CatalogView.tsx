@@ -33,7 +33,7 @@ interface CatalogViewProps {
   onViewOperation: (operationId: string) => void;
 }
 
-type FilterType = 'todos' | VehicleStatus;
+type FilterType = 'todos' | VehicleStatus | 'consignacion';
 
 export const CatalogView: React.FC<CatalogViewProps> = ({
   vehicles,
@@ -93,22 +93,40 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   };
 
   const filtered = vehicles.filter((v) => {
-    const matchesStatus = filter === 'todos' || v.estado === filter;
+    const matchesStatus =
+      filter === 'todos'
+        ? true
+        : filter === 'consignacion'
+          ? v.modalidad === 'consignacion'
+          : v.estado === filter;
     const q = search.trim().toLowerCase();
     const matchesSearch =
       !q ||
       v.nombre.toLowerCase().includes(q) ||
       v.modelo.toLowerCase().includes(q) ||
+      (v.categoria?.toLowerCase().includes(q) ?? false) ||
       String(v.anio).includes(q) ||
       (v.reserva?.interesado.toLowerCase().includes(q) ?? false);
     return matchesStatus && matchesSearch;
   });
+
+  const consignaciones = vehicles.filter((v) => v.modalidad === 'consignacion');
+  const totalCostoConsignacion = consignaciones.reduce((acc, v) => acc + (v.costo || 0), 0);
+  const totalGananciaConsignacion = consignaciones.reduce(
+    (acc, v) =>
+      acc +
+      (v.gananciaConsignacion !== undefined
+        ? v.gananciaConsignacion
+        : Math.max(0, v.precioContado - v.costo)),
+    0
+  );
 
   const counts = {
     todos: vehicles.length,
     disponible: vehicles.filter((v) => v.estado === 'disponible').length,
     senado: vehicles.filter((v) => v.estado === 'senado').length,
     vendido: vehicles.filter((v) => v.estado === 'vendido').length,
+    consignacion: consignaciones.length,
   };
 
   const getStatusBadge = (estado: VehicleStatus) => {
@@ -238,6 +256,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
               { id: 'disponible', label: 'Disponibles' },
               { id: 'senado', label: 'Señado / Reservado' },
               { id: 'vendido', label: 'Vendido / Financiado' },
+              { id: 'consignacion', label: 'Consignaciones' },
             ] as const
           ).map((tab) => (
             <button
@@ -245,7 +264,9 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
               onClick={() => setFilter(tab.id)}
               className={`px-3.5 py-2 rounded-xl text-xs font-medium whitespace-nowrap transition-all cursor-pointer border ${
                 filter === tab.id
-                  ? 'bg-[#DC2626] text-white border-[#DC2626] shadow-sm'
+                  ? tab.id === 'consignacion'
+                    ? 'bg-indigo-600 text-white border-indigo-600 shadow-sm'
+                    : 'bg-[#DC2626] text-white border-[#DC2626] shadow-sm'
                   : 'bg-white text-zinc-600 border-zinc-200 hover:text-zinc-900 hover:bg-zinc-50'
               }`}
             >
@@ -261,11 +282,41 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Buscar modelo, año, interesado..."
+            placeholder="Buscar modelo, tipo, año..."
             className="w-full bg-white border border-zinc-200 rounded-xl pl-10 pr-4 py-2 text-xs text-zinc-900 placeholder:text-zinc-400 focus:outline-none focus:border-[#DC2626]"
           />
         </div>
       </div>
+
+      {/* Consignaciones Summary Strip */}
+      {filter === 'consignacion' && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-indigo-50/70 border border-indigo-200 rounded-2xl p-4">
+          <div>
+            <span className="text-[11px] font-medium text-indigo-700 block">
+              Unidades en Consignación
+            </span>
+            <span className="text-lg font-bold text-indigo-950">
+              {consignaciones.length}
+            </span>
+          </div>
+          <div>
+            <span className="text-[11px] font-medium text-indigo-700 block">
+              Costo de Venta (Consignación)
+            </span>
+            <span className="text-lg font-bold text-indigo-950">
+              {formatARS(totalCostoConsignacion)}
+            </span>
+          </div>
+          <div>
+            <span className="text-[11px] font-medium text-emerald-700 block">
+              Ganancia Estimada Total
+            </span>
+            <span className="text-lg font-extrabold text-emerald-700">
+              {formatARS(totalGananciaConsignacion)}
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Vehicle Grid */}
       {filtered.length === 0 ? (
@@ -302,8 +353,13 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                         <span className="text-[11px]">Sin foto cargada</span>
                       </div>
                     )}
-                    <div className="absolute top-3 left-3">
+                    <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5">
                       {getStatusBadge(v.estado)}
+                      {v.modalidad === 'consignacion' && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-600 text-white shadow-sm">
+                          Consignación
+                        </span>
+                      )}
                     </div>
                     <div className="absolute top-3 right-3 px-2 py-0.5 rounded-md bg-white/90 backdrop-blur-md text-[11px] font-semibold text-zinc-900 border border-zinc-200 shadow-xs">
                       {v.anio}
@@ -336,17 +392,35 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                         </span>
                       </div>
                       <div className="flex items-center justify-between">
-                        <span className="text-zinc-500">Costo / Inversión:</span>
+                        <span className="text-zinc-500">
+                          {v.modalidad === 'consignacion'
+                            ? 'Costo en Consignación:'
+                            : 'Costo / Inversión:'}
+                        </span>
                         <span className="text-zinc-700">{formatARS(v.costo)}</span>
                       </div>
                       <div className="flex items-center justify-between pt-1.5 border-t border-zinc-200">
-                        <span className="text-zinc-500">Ganancia Contado:</span>
+                        <span className="text-zinc-500">
+                          {v.modalidad === 'consignacion'
+                            ? 'Ganancia Estimada (Manual):'
+                            : 'Ganancia Contado:'}
+                        </span>
                         <span
                           className={`font-semibold ${
-                            ganancia >= 0 ? 'text-emerald-600' : 'text-rose-600'
+                            (v.modalidad === 'consignacion' &&
+                            v.gananciaConsignacion !== undefined
+                              ? v.gananciaConsignacion
+                              : ganancia) >= 0
+                              ? 'text-emerald-600'
+                              : 'text-rose-600'
                           }`}
                         >
-                          {formatARS(ganancia)}
+                          {formatARS(
+                            v.modalidad === 'consignacion' &&
+                              v.gananciaConsignacion !== undefined
+                              ? v.gananciaConsignacion
+                              : ganancia
+                          )}
                         </span>
                       </div>
                     </div>

@@ -8,7 +8,9 @@ export interface VehicleReservation {
   observaciones?: string;
 }
 
-export type VehicleCategory = 'Moto' | 'Auto' | 'Monopatín' | 'Otro';
+export type VehicleCategory = string;
+
+export type VehicleOwnership = 'propio' | 'consignacion';
 
 export interface Vehicle {
   id: string;
@@ -16,11 +18,13 @@ export interface Vehicle {
   marca?: string;
   modelo: string;
   categoria?: VehicleCategory;
+  modalidad?: VehicleOwnership; // 'propio' | 'consignacion'
+  gananciaConsignacion?: number; // Ganancia estimada manual cuando está en consignación
   anio: number;
   kilometraje?: string;
   detalles: string;
   fotos: string[]; // Base64 compressed or local asset URLs
-  costo: number; // Inversión / costo
+  costo: number; // Inversión / costo (o costo de venta en consignación)
   precioContado: number; // Precio de venta contado
   estado: VehicleStatus;
   reserva?: VehicleReservation;
