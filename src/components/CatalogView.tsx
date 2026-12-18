@@ -14,6 +14,7 @@ import {
   RefreshCw,
   Check,
   Phone,
+  Receipt,
 } from 'lucide-react';
 import { Vehicle, VehicleStatus } from '../types';
 import { formatARS, formatDateAR } from '../utils/formatters';
@@ -23,6 +24,7 @@ import {
   syncAllPublicCatalog,
 } from '../services/dataService';
 import { VehicleModal } from './VehicleModal';
+import { PurchaseReceiptModal } from './PurchaseReceiptModal';
 
 interface CatalogViewProps {
   vehicles: Vehicle[];
@@ -56,6 +58,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
   const [syncMessage, setSyncMessage] = useState('');
   const [salesWhatsapp, setSalesWhatsapp] = useState('3858487133');
   const [savingWa, setSavingWa] = useState(false);
+  const [showPurchaseReceipt, setShowPurchaseReceipt] = useState(false);
 
   useEffect(() => {
     getPublicWhatsAppNumber().then(setSalesWhatsapp);
@@ -167,13 +170,23 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
             Control de unidades, costos, márgenes de contado y reservas
           </p>
         </div>
-        <button
-          onClick={() => setModalState({ open: true, vehicle: null, mode: 'edit' })}
-          className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-xs font-semibold text-white transition-colors cursor-pointer shadow-md shadow-[#DC2626]/20"
-        >
-          <Plus className="w-4 h-4" />
-          Agregar Unidad
-        </button>
+        <div className="flex flex-wrap items-center gap-2">
+          <button
+            type="button"
+            onClick={() => setShowPurchaseReceipt(true)}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-xs font-semibold text-white transition-colors cursor-pointer shadow-xs"
+          >
+            <Receipt className="w-4 h-4" />
+            Recibo de Compra
+          </button>
+          <button
+            onClick={() => setModalState({ open: true, vehicle: null, mode: 'edit' })}
+            className="inline-flex items-center justify-center gap-2 px-4 py-2.5 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-xs font-semibold text-white transition-colors cursor-pointer shadow-md shadow-[#DC2626]/20"
+          >
+            <Plus className="w-4 h-4" />
+            Agregar Unidad
+          </button>
+        </div>
       </div>
 
       {/* Public Catalog Quick Access & Sync Bar */}
@@ -540,6 +553,10 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
           onClose={() => setModalState({ open: false })}
           onSave={onSaveVehicle}
         />
+      )}
+
+      {showPurchaseReceipt && (
+        <PurchaseReceiptModal onClose={() => setShowPurchaseReceipt(false)} />
       )}
     </div>
   );

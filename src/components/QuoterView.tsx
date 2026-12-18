@@ -10,6 +10,7 @@ import {
   Plus,
   Trash2,
   Handshake,
+  Receipt,
 } from 'lucide-react';
 import { Installment, Vehicle } from '../types';
 import {
@@ -20,6 +21,7 @@ import {
   getTodayISO,
 } from '../utils/formatters';
 import { PrefillSaleData } from './NewOperationModal';
+import { PurchaseReceiptModal } from './PurchaseReceiptModal';
 
 interface QuoterViewProps {
   vehicles: Vehicle[];
@@ -79,6 +81,7 @@ export const QuoterView: React.FC<QuoterViewProps> = ({
   const [compraIncluyeEscribano, setCompraIncluyeEscribano] = useState<boolean>(true);
   const [compraTelefono, setCompraTelefono] = useState('');
   const [copiedCompra, setCopiedCompra] = useState(false);
+  const [showPurchaseReceipt, setShowPurchaseReceipt] = useState(false);
 
   useEffect(() => {
     if (preselectedVehicle) {
@@ -772,36 +775,59 @@ export const QuoterView: React.FC<QuoterViewProps> = ({
               </pre>
             </div>
 
-            <div className="grid grid-cols-2 gap-2.5 pt-2 border-t border-zinc-200">
+            <div className="space-y-2.5 pt-2 border-t border-zinc-200">
+              <div className="grid grid-cols-2 gap-2.5">
+                <button
+                  type="button"
+                  onClick={handleCopyCompra}
+                  className="py-3 px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                >
+                  {copiedCompra ? (
+                    <>
+                      <Check className="w-4 h-4 text-emerald-400" />
+                      ¡Propuesta Copiada!
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="w-4 h-4" />
+                      Copiar Propuesta
+                    </>
+                  )}
+                </button>
+                <a
+                  href={buildWhatsAppUrl(compraTelefono, purchaseProposalText)}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-md shadow-emerald-600/20"
+                >
+                  <MessageCircle className="w-4 h-4" />
+                  Enviar por WhatsApp
+                </a>
+              </div>
+
               <button
                 type="button"
-                onClick={handleCopyCompra}
-                className="py-3 px-4 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+                onClick={() => setShowPurchaseReceipt(true)}
+                className="w-full py-2.5 px-4 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors cursor-pointer shadow-sm"
               >
-                {copiedCompra ? (
-                  <>
-                    <Check className="w-4 h-4 text-emerald-400" />
-                    ¡Propuesta Copiada!
-                  </>
-                ) : (
-                  <>
-                    <Copy className="w-4 h-4" />
-                    Copiar Propuesta
-                  </>
-                )}
+                <Receipt className="w-4 h-4" />
+                Generar Recibo de Compra (PNG / PDF)
               </button>
-              <a
-                href={buildWhatsAppUrl(compraTelefono, purchaseProposalText)}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="py-3 px-4 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold flex items-center justify-center gap-1.5 transition-colors shadow-md shadow-emerald-600/20"
-              >
-                <MessageCircle className="w-4 h-4" />
-                Enviar por WhatsApp
-              </a>
             </div>
           </div>
         </div>
+      )}
+
+      {showPurchaseReceipt && (
+        <PurchaseReceiptModal
+          prefill={{
+            vehiculo: compraVehiculo,
+            tipo: compraTipo,
+            monto: compraPrecioNum,
+            formaPago: compraFormaPago,
+          }}
+          onClose={() => setShowPurchaseReceipt(false)}
+        />
       )}
     </div>
   );
