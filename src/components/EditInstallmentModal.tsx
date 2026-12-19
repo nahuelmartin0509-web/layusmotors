@@ -3,6 +3,7 @@ import { X, Save } from 'lucide-react';
 import {
   ClientOperation,
   Installment,
+  InstallmentPaymentTiming,
   InstallmentStatus,
   PaymentMethod,
 } from '../types';
@@ -41,6 +42,19 @@ export const EditInstallmentModal: React.FC<EditInstallmentModalProps> = ({
   const [metodoPago, setMetodoPago] = useState<PaymentMethod>(
     installment.metodoPago || 'Transferencia'
   );
+  const [estadoPago, setEstadoPago] = useState<InstallmentPaymentTiming>(
+    installment.estadoPago ||
+      (installment.estado === 'adelantada'
+        ? 'Adelantada'
+        : installment.fechaPagoReal &&
+            installment.fechaPagoReal > installment.fechaVencimiento
+          ? 'Atrasada'
+          : 'En fecha')
+  );
+  const [moraMonto, setMoraMonto] = useState<string>(
+    String(installment.moraMonto || 0)
+  );
+  const [moraNota, setMoraNota] = useState<string>(installment.moraNota || '');
   const [saving, setSaving] = useState(false);
 
   const isPaid = estado === 'abonada' || estado === 'adelantada';
@@ -49,6 +63,7 @@ export const EditInstallmentModal: React.FC<EditInstallmentModalProps> = ({
     e.preventDefault();
     setSaving(true);
     try {
+      const moraNum = Math.max(0, Number(moraMonto) || 0);
       const updated: Installment = {
         numero: installment.numero,
         monto: Math.max(0, Number(monto) || 0),
@@ -58,6 +73,9 @@ export const EditInstallmentModal: React.FC<EditInstallmentModalProps> = ({
           ? {
               fechaPagoReal: fechaPagoReal || getTodayISO(),
               metodoPago,
+              estadoPago: estado === 'adelantada' ? 'Adelantada' : estadoPago,
+              moraMonto: moraNum,
+              ...(moraNota.trim() ? { moraNota: moraNota.trim() } : {}),
               ...(installment.reciboNumero
                 ? { reciboNumero: installment.reciboNumero }
                 : {}),
@@ -151,34 +169,79 @@ export const EditInstallmentModal: React.FC<EditInstallmentModalProps> = ({
           </div>
 
           {isPaid && (
-            <div className="grid grid-cols-2 gap-3 bg-emerald-50/70 border border-emerald-200 rounded-xl p-3">
-              <div>
-                <label className="block text-[11px] font-medium text-emerald-900 mb-1">
-                  Fecha Real de Pago
-                </label>
-                <input
-                  type="date"
-                  required
-                  value={fechaPagoReal}
-                  onChange={(e) => setFechaPagoReal(e.target.value)}
-                  className="w-full bg-white border border-emerald-300 rounded-lg px-2.5 py-1.5 text-xs text-zinc-900"
-                />
+            <div className="space-y-3 bg-emerald-50/70 border border-emerald-200 rounded-xl p-3">
+              <div className="grid grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-medium text-emerald-900 mb-1">
+                    Fecha Real de Pago
+                  </label>
+                  <input
+                    type="date"
+                    required
+                    value={fechaPagoReal}
+                    onChange={(e) => setFechaPagoReal(e.target.value)}
+                    className="w-full bg-white border border-emerald-300 rounded-lg px-2.5 py-1.5 text-xs text-zinc-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-medium text-emerald-900 mb-1">
+                    Método de Pago
+                  </label>
+                  <select
+                    value={metodoPago}
+                    onChange={(e) => setMetodoPago(e.target.value as PaymentMethod)}
+                    className="w-full bg-white border border-emerald-300 rounded-lg px-2.5 py-1.5 text-xs text-zinc-900"
+                  >
+                    {PAYMENT_METHODS.map((m) => (
+                      <option key={m} value={m}>
+                        {m}
+                      </option>
+                    ))}
+                  </select>
+                </div>
               </div>
-              <div>
-                <label className="block text-[11px] font-medium text-emerald-900 mb-1">
-                  Método de Pago
-                </label>
-                <select
-                  value={metodoPago}
-                  onChange={(e) => setMetodoPago(e.target.value as PaymentMethod)}
-                  className="w-full bg-white border border-emerald-300 rounded-lg px-2.5 py-1.5 text-xs text-zinc-900"
-                >
-                  {PAYMENT_METHODS.map((m) => (
-                    <option key={m} value={m}>
-                      {m}
-                    </option>
-                  ))}
-                </select>
+
+              <div className="grid grid-cols-3 gap-2">
+                <div>
+                  <label className="block text-[10px] font-medium text-emerald-900 mb-1">
+                    Condición
+                  </label>
+                  <select
+                    value={estadoPago}
+                    onChange={(e) =>
+                      setEstadoPago(e.target.value as InstallmentPaymentTiming)
+                    }
+                    className="w-full bg-white border border-emerald-300 rounded-lg px-2 py-1.5 text-xs text-zinc-900"
+                  >
+                    <option value="En fecha">En fecha</option>
+                    <option value="Adelantada">Adelantada</option>
+                    <option value="Atrasada">Atrasada</option>
+                  </select>
+                </div>
+                <div>
+                  <label className="block text-[10px] font-medium text-emerald-900 mb-1">
+                    Mora ($)
+                  </label>
+                  <input
+                    type="number"
+                    min={0}
+                    value={moraMonto}
+                    onChange={(e) => setMoraMonto(e.target.value)}
+                    className="w-full bg-white border border-emerald-300 rounded-lg px-2 py-1.5 text-xs text-zinc-900"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[10px] font-medium text-emerald-900 mb-1">
+                    Nota Mora
+                  </label>
+                  <input
+                    type="text"
+                    value={moraNota}
+                    onChange={(e) => setMoraNota(e.target.value)}
+                    placeholder="Opcional"
+                    className="w-full bg-white border border-emerald-300 rounded-lg px-2 py-1.5 text-xs text-zinc-900"
+                  />
+                </div>
               </div>
             </div>
           )}

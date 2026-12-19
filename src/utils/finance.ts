@@ -23,6 +23,7 @@ export interface OperationSummary {
   // Recuperación de capital & punto de equilibrio
   costoTotal: number;
   totalIngresadoReal: number;
+  totalMoraCobrada: number;
   capitalRecuperadoReal: number;
   capitalFaltanteReal: number;
   porcentajeRecuperado: number;
@@ -97,6 +98,7 @@ export function getOperationSummary(
     .sort((a, b) => a.fechaVencimiento.localeCompare(b.fechaVencimiento));
 
   const montoAbonadoCuotas = pagadas.reduce((acc, c) => acc + c.monto, 0);
+  const totalMoraCobrada = pagadas.reduce((acc, c) => acc + (c.moraMonto || 0), 0);
   const saldoPendiente = pendientes.reduce((acc, c) => acc + c.monto, 0);
 
   const proximaCuota = pendientes.length > 0 ? pendientes[0] : null;
@@ -111,7 +113,7 @@ export function getOperationSummary(
   });
 
   let grupoEstado: ClientAccountGroup = 'al_dia';
-  if (pendientes.length === 0 || saldoPendiente <= 0) {
+  if (op.estado === 'cancelado' || pendientes.length === 0 || saldoPendiente <= 0) {
     grupoEstado = 'cancelado';
   } else if (cuotasVencidas.length > 0) {
     grupoEstado = 'atrasado';
@@ -120,11 +122,11 @@ export function getOperationSummary(
   const precioContadoBase = op.vehiculoPrecioContado || op.precioTotal || 0;
   const gananciaContadoEstimada = precioContadoBase - costoTotal;
   const totalRealOperacion =
-    entregaInicial + op.cuotas.reduce((acc, c) => acc + c.monto, 0);
+    entregaInicial + op.cuotas.reduce((acc, c) => acc + c.monto + (c.moraMonto || 0), 0);
   const gananciaFinanciadaTotal = totalRealOperacion - costoTotal;
 
   // Recuperación de capital real (lo que ya entró efectivamente)
-  const totalIngresadoReal = entregaInicial + montoAbonadoCuotas;
+  const totalIngresadoReal = entregaInicial + montoAbonadoCuotas + totalMoraCobrada;
   const capitalRecuperadoReal = Math.min(costoTotal, totalIngresadoReal);
   const capitalFaltanteReal = Math.max(0, costoTotal - totalIngresadoReal);
   const porcentajeRecuperado =
@@ -156,6 +158,7 @@ export function getOperationSummary(
     gananciaFinanciadaTotal,
     costoTotal,
     totalIngresadoReal,
+    totalMoraCobrada,
     capitalRecuperadoReal,
     capitalFaltanteReal,
     porcentajeRecuperado,

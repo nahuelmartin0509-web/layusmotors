@@ -51,6 +51,8 @@ export interface PublicCatalogVehicle {
 
 export type InstallmentStatus = 'pendiente' | 'abonada' | 'adelantada';
 
+export type InstallmentPaymentTiming = 'En fecha' | 'Adelantada' | 'Atrasada';
+
 export type PaymentMethod =
   | 'Efectivo'
   | 'Transferencia'
@@ -64,9 +66,12 @@ export interface Installment {
   monto: number;
   fechaVencimiento: string; // YYYY-MM-DD
   estado: InstallmentStatus;
+  estadoPago?: InstallmentPaymentTiming; // 'En fecha' | 'Adelantada' | 'Atrasada'
   fechaPagoReal?: string; // YYYY-MM-DD
   metodoPago?: PaymentMethod;
   reciboNumero?: number;
+  moraMonto?: number; // Interés o recargo por mora cobrado ($)
+  moraNota?: string;
   notas?: string;
 }
 
@@ -111,6 +116,12 @@ export interface ClientOperation {
 
   // Plan de cuotas
   cuotas: Installment[];
+
+  // Estado finalización / Libre Deuda
+  estado?: 'activo' | 'cancelado';
+  fechaFinalizacion?: string; // YYYY-MM-DD
+  reciboEntregaInicial?: number;
+  metodoEntregaInicial?: PaymentMethod;
 
   // Metadata
   createdAt: string;

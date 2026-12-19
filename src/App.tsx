@@ -19,6 +19,7 @@ import {
   AppTab,
   CashSale,
   ClientOperation,
+  InstallmentPaymentTiming,
   PaymentMethod,
   PaymentReceipt,
   Vehicle,
@@ -128,7 +129,21 @@ export function App() {
     emitInitialReceipt: boolean,
     initialMethod: PaymentMethod
   ): Promise<PaymentReceipt | null> => {
-    await saveOperation(op);
+    let reciboEntregaInicial: number | undefined;
+    if (emitInitialReceipt && op.entregaInicial > 0) {
+      reciboEntregaInicial = await getNextReceiptNumber();
+    }
+
+    const opToSave: ClientOperation = {
+      ...op,
+      estado: op.cuotas.length === 0 ? 'cancelado' : 'activo',
+      ...(op.cuotas.length === 0 ? { fechaFinalizacion: op.fechaVenta } : {}),
+      ...(reciboEntregaInicial
+        ? { reciboEntregaInicial, metodoEntregaInicial: initialMethod }
+        : {}),
+    };
+
+    await saveOperation(opToSave);
 
     // Lock / mark catalog vehicle as Vendido / Financiado
     const catalogVehicle = vehicles.find((v) => v.id === op.vehiculoId);
@@ -161,18 +176,17 @@ export function App() {
       });
     }
 
-    if (emitInitialReceipt && op.entregaInicial > 0) {
-      const reciboNumero = await getNextReceiptNumber();
-      const summary = getOperationSummary(op);
+    if (emitInitialReceipt && op.entregaInicial > 0 && reciboEntregaInicial) {
+      const summary = getOperationSummary(opToSave);
       return {
-        reciboNumero,
+        reciboNumero: reciboEntregaInicial,
         fechaEmision: new Date().toISOString(),
-        clienteNombre: op.clienteNombre,
-        clienteDni: op.clienteDni,
-        clienteTelefono: op.clienteTelefono,
-        vehiculoNombre: op.vehiculoNombre,
+        clienteNombre: opToSave.clienteNombre,
+        clienteDni: opToSave.clienteDni,
+        clienteTelefono: opToSave.clienteTelefono,
+        vehiculoNombre: opToSave.vehiculoNombre,
         concepto: 'Entrega Inicial / Anticipo',
-        montoAbonado: op.entregaInicial,
+        montoAbonado: opToSave.entregaInicial,
         metodoPago: initialMethod,
         saldoPendienteActualizado: summary.saldoPendiente,
         proximoVencimiento: summary.proximoVencimiento,
@@ -188,6 +202,9 @@ export function App() {
       fechaPagoReal: string;
       metodoPago: PaymentMethod;
       esAdelantada: boolean;
+      estadoPago: InstallmentPaymentTiming;
+      moraMonto: number;
+      moraNota: string;
       notas: string;
     }
   ): Promise<PaymentReceipt> => {
@@ -197,22 +214,32 @@ export function App() {
       return {
         ...c,
         estado: params.esAdelantada ? ('adelantada' as const) : ('abonada' as const),
+        estadoPago: params.estadoPago,
         fechaPagoReal: params.fechaPagoReal,
         metodoPago: params.metodoPago,
         reciboNumero,
-        notas: params.notas || c.notas,
+        moraMonto: params.moraMonto || 0,
+        ...(params.moraNota ? { moraNota: params.moraNota } : {}),
+        ...(params.notas ? { notas: params.notas } : c.notas ? { notas: c.notas } : {}),
       };
     });
+
+    const allPaid = updatedCuotas.every(
+      (c) => c.estado === 'abonada' || c.estado === 'adelantada'
+    );
 
     const updatedOp: ClientOperation = {
       ...operation,
       cuotas: updatedCuotas,
+      estado: allPaid ? 'cancelado' : 'activo',
+      ...(allPaid ? { fechaFinalizacion: params.fechaPagoReal } : {}),
     };
 
     await saveOperation(updatedOp);
 
     const summary = getOperationSummary(updatedOp);
     const paidCuota = updatedCuotas.find((c) => c.numero === installmentNumber)!;
+    const totalConMora = paidCuota.monto + (paidCuota.moraMonto || 0);
 
     return {
       reciboNumero,
@@ -223,8 +250,8 @@ export function App() {
       vehiculoNombre: updatedOp.vehiculoNombre,
       concepto: `Cuota ${installmentNumber}/${updatedOp.cuotas.length}${
         params.esAdelantada ? ' (Adelantada)' : ''
-      }`,
-      montoAbonado: paidCuota.monto,
+      }${paidCuota.moraMonto ? ` + Mora ${paidCuota.moraMonto}` : ''}`,
+      montoAbonado: totalConMora,
       metodoPago: params.metodoPago,
       saldoPendienteActualizado: summary.saldoPendiente,
       proximoVencimiento: summary.proximoVencimiento,
@@ -241,7 +268,24 @@ export function App() {
   };
 
   const handleEditOperation = async (updatedOp: ClientOperation) => {
-    await updateOperation(updatedOp);
+    const allPaid =
+      updatedOp.cuotas.length === 0 ||
+      updatedOp.cuotas.every(
+        (c) => c.estado === 'abonada' || c.estado === 'adelantada'
+      );
+    const lastPaidDate = updatedOp.cuotas
+      .map((c) => c.fechaPagoReal || '')
+      .filter(Boolean)
+      .sort()
+      .pop();
+
+    await updateOperation({
+      ...updatedOp,
+      estado: allPaid ? 'cancelado' : 'activo',
+      fechaFinalizacion: allPaid
+        ? updatedOp.fechaFinalizacion || lastPaidDate || updatedOp.fechaVenta
+        : undefined,
+    });
   };
 
   const handleCreateCashSale = async (

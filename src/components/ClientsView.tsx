@@ -15,11 +15,13 @@ import {
   Clock,
   AlertTriangle,
   Edit3,
+  Award,
 } from 'lucide-react';
 import {
   ClientAccountGroup,
   ClientOperation,
   Installment,
+  InstallmentPaymentTiming,
   PaymentMethod,
   PaymentReceipt,
   Vehicle,
@@ -31,6 +33,7 @@ import { ReceiptModal } from './ReceiptModal';
 import { NewOperationModal, PrefillSaleData } from './NewOperationModal';
 import { EditInstallmentModal } from './EditInstallmentModal';
 import { EditOperationModal } from './EditOperationModal';
+import { FinalizedRecordsView } from './FinalizedRecordsView';
 
 interface ClientsViewProps {
   operations: ClientOperation[];
@@ -51,6 +54,9 @@ interface ClientsViewProps {
       fechaPagoReal: string;
       metodoPago: PaymentMethod;
       esAdelantada: boolean;
+      estadoPago: InstallmentPaymentTiming;
+      moraMonto: number;
+      moraNota: string;
       notas: string;
     }
   ) => Promise<PaymentReceipt>;
@@ -74,6 +80,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   onUpdateCost,
   onUpdateOperation,
 }) => {
+  const [sectionMode, setSectionMode] = useState<'activos' | 'finalizadas'>('activos');
   const [groupFilter, setGroupFilter] = useState<GroupFilter>('todos');
   const [search, setSearch] = useState('');
   const [showNewModal, setShowNewModal] = useState(Boolean(prefillSale));
@@ -188,6 +195,38 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
           Nueva Venta / Financiación
         </button>
       </div>
+
+      {/* Section Switcher: Clientes Activos vs Historial / Constancias Finalizadas */}
+      <div className="inline-flex items-center bg-white border border-zinc-200 p-1 rounded-xl shadow-xs">
+        <button
+          type="button"
+          onClick={() => setSectionMode('activos')}
+          className={`px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+            sectionMode === 'activos'
+              ? 'bg-zinc-900 text-white'
+              : 'text-zinc-600 hover:text-zinc-900'
+          }`}
+        >
+          Clientes y Planes ({enriched.length})
+        </button>
+        <button
+          type="button"
+          onClick={() => setSectionMode('finalizadas')}
+          className={`inline-flex items-center gap-1.5 px-4 py-2 rounded-lg text-xs font-semibold transition-colors cursor-pointer ${
+            sectionMode === 'finalizadas'
+              ? 'bg-emerald-600 text-white'
+              : 'text-zinc-600 hover:text-zinc-900'
+          }`}
+        >
+          <Award className="w-3.5 h-3.5" />
+          Constancias Finalizadas ({counts.cancelado})
+        </button>
+      </div>
+
+      {sectionMode === 'finalizadas' ? (
+        <FinalizedRecordsView operations={operations} />
+      ) : (
+        <>
 
       {/* Filters */}
       <div className="flex flex-col md:flex-row md:items-center justify-between gap-3">
@@ -821,6 +860,8 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
           onClose={() => setEditingOperation(null)}
           onSave={onUpdateOperation}
         />
+      )}
+        </>
       )}
     </div>
   );
