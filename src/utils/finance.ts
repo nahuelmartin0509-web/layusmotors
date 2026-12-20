@@ -195,9 +195,32 @@ export interface DashboardMetrics {
   inversionTotalGlobal: number;
   capitalRecuperadoGlobal: number;
   gananciaProyectadaPendienteGlobal: number;
+  // Total Financiado en la Calle (operaciones activas)
+  totalEnLaCalle: number;
+  gananciaSobreCalle: number;
+  cobradoRecuperacionCalle: number;
+  inversionTotalACosto: number;
   alertasVencidas: Array<{ op: ClientOperation; cuota: Installment; diasAtraso: number }>;
   alertasProximas: Array<{ op: ClientOperation; cuota: Installment; diasRestantes: number }>;
   clientesConSaldo: Array<{ op: ClientOperation; summary: OperationSummary }>;
+}
+
+export interface MonthlyReportData {
+  yearMonth: string;
+  mesLabelUpper: string;
+  totalProgramadoCuotas: number;
+  totalCobradoCuotas: number;
+  totalPendienteCuotas: number;
+  cobradoRecuperacionMes: number;
+  cobradoGananciaMes: number;
+  recuperacionPrevistaMes: number;
+  gananciaPrevistaMes: number;
+  gananciaPorCliente: Array<{
+    clienteNombre: string;
+    vehiculoNombre: string;
+    gananciaMes: number;
+    cobradoMes: number;
+  }>;
 }
 
 const MESES_ES = [
@@ -242,6 +265,7 @@ export function computeDashboardMetrics(
   let inversionTotalGlobal = 0;
   let capitalRecuperadoGlobal = 0;
   let gananciaProyectadaPendienteGlobal = 0;
+  let cobradoRecuperacionCalle = 0;
 
   const alertasVencidas: DashboardMetrics['alertasVencidas'] = [];
   const alertasProximas: DashboardMetrics['alertasProximas'] = [];
@@ -253,6 +277,7 @@ export function computeDashboardMetrics(
     if (summary.saldoPendiente > 0) {
       capitalFinanciadoActivo += op.saldoFinanciado;
       saldoPendienteTotal += summary.saldoPendiente;
+      cobradoRecuperacionCalle += summary.capitalRecuperadoReal;
       clientesConSaldo.push({ op, summary });
     }
 
@@ -324,7 +349,10 @@ export function computeDashboardMetrics(
   const gananciaUnificadaHistorico =
     gananciaContadoHistorico + gananciaFinanciacionCobradaHistorico;
 
-  void vehicles;
+  const inversionStockDisponible = vehicles
+    .filter((v) => v.estado !== 'vendido')
+    .reduce((acc, v) => acc + (v.costo || 0), 0);
+  const inversionTotalACosto = inversionTotalGlobal + inversionStockDisponible;
 
   alertasVencidas.sort((a, b) => b.diasAtraso - a.diasAtraso);
   alertasProximas.sort((a, b) => a.diasRestantes - b.diasRestantes);
@@ -354,8 +382,93 @@ export function computeDashboardMetrics(
     inversionTotalGlobal,
     capitalRecuperadoGlobal,
     gananciaProyectadaPendienteGlobal,
+    totalEnLaCalle: saldoPendienteTotal,
+    gananciaSobreCalle: gananciaProyectadaPendienteGlobal,
+    cobradoRecuperacionCalle,
+    inversionTotalACosto,
     alertasVencidas,
     alertasProximas,
     clientesConSaldo,
+  };
+}
+
+export function computeMonthlyReport(
+  operations: ClientOperation[],
+  yearMonth: string
+): MonthlyReportData {
+  const [yr, mo] = yearMonth.split('-').map(Number);
+  const mesLabelUpper = `${(MESES_ES[(mo || 1) - 1] || '').toUpperCase()} ${yr}`;
+
+  let totalProgramadoCuotas = 0;
+  let totalCobradoCuotas = 0;
+  let totalPendienteCuotas = 0;
+  let cobradoRecuperacionMes = 0;
+  let cobradoGananciaMes = 0;
+  let recuperacionPrevistaMes = 0;
+  let gananciaPrevistaMes = 0;
+
+  const gananciaPorCliente: MonthlyReportData['gananciaPorCliente'] = [];
+
+  for (const op of operations) {
+    const summary = getOperationSummary(op);
+    let clientGananciaMes = 0;
+    let clientCobradoMes = 0;
+
+    for (const cuota of op.cuotas) {
+      const breakdown = summary.desglosePorCuota[cuota.numero] || {
+        tipo: 'ganancia',
+        montoRecuperacion: 0,
+        montoGanancia: cuota.monto,
+        capitalRestanteDespues: 0,
+      };
+
+      if (cuota.fechaVencimiento.startsWith(yearMonth)) {
+        totalProgramadoCuotas += cuota.monto;
+        recuperacionPrevistaMes += breakdown.montoRecuperacion;
+        gananciaPrevistaMes += breakdown.montoGanancia;
+        clientGananciaMes += breakdown.montoGanancia;
+        if (cuota.estado === 'pendiente') {
+          totalPendienteCuotas += cuota.monto;
+        }
+      }
+
+      if (
+        (cuota.estado === 'abonada' || cuota.estado === 'adelantada') &&
+        cuota.fechaPagoReal?.startsWith(yearMonth)
+      ) {
+        totalCobradoCuotas += cuota.monto;
+        cobradoRecuperacionMes += breakdown.montoRecuperacion;
+        cobradoGananciaMes += breakdown.montoGanancia;
+        clientCobradoMes += cuota.monto;
+        // Si fue adelantada de otro mes, sumar también su ganancia al detalle real del cliente si no vencía este mes
+        if (!cuota.fechaVencimiento.startsWith(yearMonth)) {
+          clientGananciaMes += breakdown.montoGanancia;
+        }
+      }
+    }
+
+    if (clientGananciaMes > 0 || clientCobradoMes > 0) {
+      gananciaPorCliente.push({
+        clienteNombre: op.clienteNombre,
+        vehiculoNombre: op.vehiculoNombre,
+        gananciaMes: clientGananciaMes,
+        cobradoMes: clientCobradoMes,
+      });
+    }
+  }
+
+  gananciaPorCliente.sort((a, b) => b.gananciaMes - a.gananciaMes);
+
+  return {
+    yearMonth,
+    mesLabelUpper,
+    totalProgramadoCuotas,
+    totalCobradoCuotas,
+    totalPendienteCuotas,
+    cobradoRecuperacionMes,
+    cobradoGananciaMes,
+    recuperacionPrevistaMes,
+    gananciaPrevistaMes,
+    gananciaPorCliente,
   };
 }

@@ -11,10 +11,18 @@ import {
   DollarSign,
   Layers,
   Banknote,
+  Copy,
+  Check,
+  FileSpreadsheet,
 } from 'lucide-react';
 import { CashSale, ClientOperation, Vehicle } from '../types';
-import { computeDashboardMetrics } from '../utils/finance';
-import { buildWhatsAppUrl, formatARS, formatDateAR } from '../utils/formatters';
+import { computeDashboardMetrics, computeMonthlyReport } from '../utils/finance';
+import {
+  buildWhatsAppUrl,
+  formatARS,
+  formatDateAR,
+  getTodayISO,
+} from '../utils/formatters';
 
 interface DashboardViewProps {
   operations: ClientOperation[];
@@ -32,7 +40,61 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   onNavigateTab,
 }) => {
   const [profitScope, setProfitScope] = useState<'mes' | 'historico'>('mes');
+  const [reportMonth, setReportMonth] = useState<string>(() =>
+    getTodayISO().slice(0, 7)
+  );
+  const [copiedReport, setCopiedReport] = useState(false);
+
   const metrics = computeDashboardMetrics(operations, vehicles, cashSales);
+  const monthlyReport = computeMonthlyReport(operations, reportMonth);
+
+  const whatsappReportText = [
+    `📊 *LAYUSMOTORSOK — INGRESOS Y GANANCIAS*`,
+    `📅 *${monthlyReport.mesLabelUpper}*`,
+    ``,
+    `━━━━━━━━━━━━━━`,
+    `💰 *1. INGRESOS POR CUOTAS*`,
+    `━━━━━━━━━━━━━━`,
+    ``,
+    `💵 Total de cuotas programadas: ${formatARS(monthlyReport.totalProgramadoCuotas)}`,
+    ``,
+    `✅ Cuotas ya cobradas: ${formatARS(monthlyReport.totalCobradoCuotas)}`,
+    ``,
+    `⏳ Cuotas pendientes de cobro: ${formatARS(monthlyReport.totalPendienteCuotas)}`,
+    ``,
+    `━━━━━━━━━━━━━━`,
+    `📈 *2. GANANCIA DEL MES*`,
+    `━━━━━━━━━━━━━━`,
+    ``,
+    ...(monthlyReport.gananciaPorCliente.length > 0
+      ? monthlyReport.gananciaPorCliente.flatMap((c) => [
+          `🏍️ ${c.clienteNombre}: ${formatARS(c.gananciaMes)}`,
+          ``,
+        ])
+      : [`Sin ganancias registradas en este mes.`, ``]),
+    `━━━━━━━━━━━━━━`,
+    ``,
+    `💰 *GANANCIA TOTAL ESTIMADA: ${formatARS(monthlyReport.gananciaPrevistaMes)}*`,
+    ``,
+    `━━━━━━━━━━━━━━`,
+    `📌 *RESUMEN*`,
+    ``,
+    `💵 Ingresos totales previstos: ${formatARS(monthlyReport.totalProgramadoCuotas)}`,
+    ``,
+    `📈 Ganancia estimada: ${formatARS(monthlyReport.gananciaPrevistaMes)}`,
+    ``,
+    `💼 Recuperación de capital: ${formatARS(monthlyReport.recuperacionPrevistaMes)}`,
+    ``,
+    `⏳ Pendiente de ingresar: ${formatARS(monthlyReport.totalPendienteCuotas)}`,
+    ``,
+    `*LAYUSMOTORSOK*`,
+  ].join('\n');
+
+  const handleCopyReport = async () => {
+    await navigator.clipboard.writeText(whatsappReportText);
+    setCopiedReport(true);
+    setTimeout(() => setCopiedReport(false), 2000);
+  };
 
   const porcentajeCobroMes =
     metrics.proyectadoMesActual > 0
@@ -427,6 +489,151 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
         </div>
+      </div>
+
+      {/* Bloque Directo: COBRADO DEL MES / TOTAL FINANCIADO EN LA CALLE / INVERSIÓN TOTAL A COSTO */}
+      <div className="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        {/* 1. COBRADO DEL MES */}
+        <div className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-xs space-y-3">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-800">
+              Cobrado de {monthlyReport.mesLabelUpper}
+            </h3>
+            <input
+              type="month"
+              value={reportMonth}
+              onChange={(e) => setReportMonth(e.target.value)}
+              className="bg-zinc-50 border border-zinc-200 rounded-lg px-2 py-1 text-[11px] font-medium text-zinc-800"
+            />
+          </div>
+          <div className="space-y-2 text-xs">
+            <div className="flex items-center justify-between py-1.5 border-b border-zinc-100">
+              <span className="text-zinc-600 font-medium">1. Cobrado Total:</span>
+              <span className="text-base font-extrabold text-zinc-900">
+                {formatARS(monthlyReport.totalCobradoCuotas)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between py-1.5 border-b border-zinc-100">
+              <span className="text-zinc-600">2. Cobrado en Recuperación:</span>
+              <span className="font-bold text-blue-700">
+                {formatARS(monthlyReport.cobradoRecuperacionMes)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between py-1.5">
+              <span className="text-zinc-600">3. Cobrado de Ganancia:</span>
+              <span className="font-bold text-emerald-600">
+                {formatARS(monthlyReport.cobradoGananciaMes)}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* 2. TOTAL FINANCIADO EN LA CALLE */}
+        <div className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-xs space-y-3">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-800">
+            Total Financiado en la Calle
+          </h3>
+          <div className="space-y-2 text-xs">
+            <div className="flex items-center justify-between py-1.5 border-b border-zinc-100">
+              <span className="text-zinc-600 font-medium">1. Total (por cobrar):</span>
+              <span className="text-base font-extrabold text-amber-600">
+                {formatARS(metrics.totalEnLaCalle)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between py-1.5 border-b border-zinc-100">
+              <span className="text-zinc-600">2. Ganancia Total sobre la Calle:</span>
+              <span className="font-bold text-emerald-600">
+                {formatARS(metrics.gananciaSobreCalle)}
+              </span>
+            </div>
+            <div className="flex items-center justify-between py-1.5">
+              <span className="text-zinc-600">3. Cobrado Total de Recuperación:</span>
+              <span className="font-bold text-blue-700">
+                {formatARS(metrics.cobradoRecuperacionCalle)}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* 3. INVERSIÓN TOTAL A COSTO */}
+        <div className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-xs flex flex-col justify-between space-y-3">
+          <div>
+            <h3 className="text-xs font-bold uppercase tracking-wider text-zinc-800">
+              Inversión Total a Costo
+            </h3>
+            <p className="text-[11px] text-zinc-500 mt-0.5">
+              Capital invertido entre operaciones + stock disponible
+            </p>
+          </div>
+          <div>
+            <div className="text-2xl font-extrabold text-zinc-900">
+              {formatARS(metrics.inversionTotalACosto)}
+            </div>
+            <div className="mt-2 pt-2 border-t border-zinc-100 space-y-1 text-[11px] text-zinc-600">
+              <div className="flex justify-between">
+                <span>Costo en unidades vendidas:</span>
+                <span className="font-semibold text-zinc-900">
+                  {formatARS(metrics.inversionTotalGlobal)}
+                </span>
+              </div>
+              <div className="flex justify-between">
+                <span>Costo en stock disponible/señado:</span>
+                <span className="font-semibold text-zinc-900">
+                  {formatARS(
+                    Math.max(0, metrics.inversionTotalACosto - metrics.inversionTotalGlobal)
+                  )}
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Reporte Mensual Estilo LayusMotorsOK (Copiar / WhatsApp) */}
+      <div className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div>
+            <h2 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
+              <FileSpreadsheet className="w-4 h-4 text-[#DC2626]" />
+              Reporte Mensual de Ingresos y Ganancias — {monthlyReport.mesLabelUpper}
+            </h2>
+            <p className="text-xs text-zinc-500">
+              Resumen automático por cliente con el formato de control diario listo para copiar o enviar por WhatsApp
+            </p>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleCopyReport}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-zinc-900 hover:bg-zinc-800 text-white text-xs font-semibold transition-colors cursor-pointer"
+            >
+              {copiedReport ? (
+                <>
+                  <Check className="w-3.5 h-3.5 text-emerald-400" />
+                  ¡Reporte Copiado!
+                </>
+              ) : (
+                <>
+                  <Copy className="w-3.5 h-3.5" />
+                  Copiar Reporte
+                </>
+              )}
+            </button>
+            <a
+              href={buildWhatsAppUrl('', whatsappReportText)}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold transition-colors"
+            >
+              <MessageCircle className="w-3.5 h-3.5" />
+              Enviar por WhatsApp
+            </a>
+          </div>
+        </div>
+
+        <pre className="whitespace-pre-wrap font-sans text-xs text-zinc-800 bg-zinc-50 border border-zinc-200 rounded-xl p-4 max-h-80 overflow-y-auto leading-relaxed">
+          {whatsappReportText}
+        </pre>
       </div>
 
       {/* Middle Section: Quick Alerts + Client Balances Breakdown */}
