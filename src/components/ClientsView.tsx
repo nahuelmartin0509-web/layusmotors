@@ -16,6 +16,7 @@ import {
   AlertTriangle,
   Edit3,
   Award,
+  Trash2,
 } from 'lucide-react';
 import {
   ClientAccountGroup,
@@ -63,6 +64,7 @@ interface ClientsViewProps {
   onUpdateNotes: (operation: ClientOperation, notes: string) => Promise<void>;
   onUpdateCost: (operation: ClientOperation, newCost: number) => Promise<void>;
   onUpdateOperation: (updatedOperation: ClientOperation) => Promise<void>;
+  onDeleteOperation: (operation: ClientOperation) => Promise<void>;
 }
 
 type GroupFilter = 'todos' | ClientAccountGroup;
@@ -79,6 +81,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   onUpdateNotes,
   onUpdateCost,
   onUpdateOperation,
+  onDeleteOperation,
 }) => {
   const [sectionMode, setSectionMode] = useState<'activos' | 'finalizadas'>('activos');
   const [groupFilter, setGroupFilter] = useState<GroupFilter>('todos');
@@ -383,6 +386,24 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                     >
                       <Edit3 className="w-3.5 h-3.5 text-[#DC2626]" />
                       Editar Operación
+                    </button>
+                    <button
+                      type="button"
+                      onClick={async () => {
+                        if (
+                          confirm(
+                            `¿Eliminar la operación de "${selectedItem.op.clienteNombre}" (${selectedItem.op.vehiculoNombre})? Esta acción no se puede deshacer.`
+                          )
+                        ) {
+                          await onDeleteOperation(selectedItem.op);
+                          onSelectOperation(null);
+                        }
+                      }}
+                      className="inline-flex items-center justify-center gap-1.5 px-3 py-2 rounded-xl bg-zinc-50 hover:bg-rose-50 border border-zinc-200 hover:border-rose-300 text-zinc-600 hover:text-rose-700 text-xs font-semibold transition-colors cursor-pointer"
+                      title="Eliminar operación"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                      Eliminar
                     </button>
                     <a
                       href={buildWhatsAppUrl(

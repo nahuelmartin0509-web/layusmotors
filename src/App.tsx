@@ -3,6 +3,7 @@ import { onAuthStateChanged, signOut, User } from 'firebase/auth';
 import { auth, isFirebaseConfigured } from './config/firebase';
 import {
   deleteCashSale,
+  deleteOperation,
   deleteVehicle,
   ensureSeedData,
   getNextReceiptNumber,
@@ -330,6 +331,25 @@ export function App() {
     }
   };
 
+  const handleDeleteOperation = async (op: ClientOperation) => {
+    await deleteOperation(op.id);
+    // Si la unidad del catálogo estaba vinculada exclusivamente a esta operación eliminada, liberarla a disponible
+    const linkedVehicle = vehicles.find(
+      (v) => v.id === op.vehiculoId && v.operacionId === op.id
+    );
+    const otherOpUsesVehicle = operations.some(
+      (o) => o.id !== op.id && o.vehiculoId === op.vehiculoId
+    );
+    if (linkedVehicle && !otherOpUsesVehicle) {
+      await saveVehicle({
+        ...linkedVehicle,
+        estado: 'disponible',
+        operacionId: undefined,
+        clienteId: undefined,
+      });
+    }
+  };
+
   const handleCreateCashSale = async (
     sale: CashSale,
     emitReceipt: boolean,
@@ -487,6 +507,7 @@ export function App() {
           onUpdateNotes={handleUpdateNotes}
           onUpdateCost={handleUpdateCost}
           onUpdateOperation={handleEditOperation}
+          onDeleteOperation={handleDeleteOperation}
         />
       )}
 
