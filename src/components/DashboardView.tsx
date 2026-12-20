@@ -1,4 +1,5 @@
 import React, { useState } from 'react';
+import { jsPDF } from 'jspdf';
 import {
   TrendingUp,
   Wallet,
@@ -14,6 +15,8 @@ import {
   Copy,
   Check,
   FileSpreadsheet,
+  Download,
+  Loader2,
 } from 'lucide-react';
 import { CashSale, ClientOperation, Vehicle } from '../types';
 import { computeDashboardMetrics, computeMonthlyReport } from '../utils/finance';
@@ -44,6 +47,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     getTodayISO().slice(0, 7)
   );
   const [copiedReport, setCopiedReport] = useState(false);
+  const [downloadingPdf, setDownloadingPdf] = useState(false);
 
   const metrics = computeDashboardMetrics(operations, vehicles, cashSales);
   const monthlyReport = computeMonthlyReport(operations, reportMonth);
@@ -94,6 +98,204 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     await navigator.clipboard.writeText(whatsappReportText);
     setCopiedReport(true);
     setTimeout(() => setCopiedReport(false), 2000);
+  };
+
+  const handleDownloadMonthlyPdf = async () => {
+    setDownloadingPdf(true);
+    try {
+      const pdf = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+      const pageW = pdf.internal.pageSize.getWidth();
+      const pageH = pdf.internal.pageSize.getHeight();
+
+      let logoB64: string | null = null;
+      try {
+        const res = await fetch('/assets/logo.png');
+        const blob = await res.blob();
+        logoB64 = await new Promise((resolve) => {
+          const reader = new FileReader();
+          reader.onloadend = () => resolve(reader.result as string);
+          reader.onerror = () => resolve(null);
+          reader.readAsDataURL(blob);
+        });
+      } catch {
+        logoB64 = null;
+      }
+
+      // Black branded header
+      pdf.setFillColor(10, 10, 11);
+      pdf.rect(0, 0, pageW, 28, 'F');
+      if (logoB64) {
+        pdf.addImage(logoB64, 'PNG', 12, 4, 42, 19);
+      }
+      pdf.setTextColor(255, 255, 255);
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(12);
+      pdf.text('REPORTE DE INGRESOS Y GANANCIAS', pageW - 14, 11, { align: 'right' });
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(9);
+      pdf.setTextColor(220, 38, 38);
+      pdf.text(monthlyReport.mesLabelUpper, pageW - 14, 17, { align: 'right' });
+      pdf.setFontSize(8);
+      pdf.setTextColor(200, 200, 205);
+      pdf.text(
+        `LAYUS MOTORS OK • Emitido: ${formatDateAR(getTodayISO())}`,
+        pageW - 14,
+        23,
+        { align: 'right' }
+      );
+
+      // Section 1: Ingresos por Cuotas
+      let y = 36;
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(10);
+      pdf.setTextColor(24, 24, 27);
+      pdf.text('1. INGRESOS POR CUOTAS DEL MES', 14, y);
+      y += 4;
+
+      const boxW = (pageW - 34) / 3;
+      const boxes = [
+        {
+          label: 'TOTAL PROGRAMADAS',
+          val: formatARS(monthlyReport.totalProgramadoCuotas),
+          bg: [248, 250, 252] as const,
+          txt: [24, 24, 27] as const,
+        },
+        {
+          label: 'YA COBRADAS',
+          val: formatARS(monthlyReport.totalCobradoCuotas),
+          bg: [236, 253, 245] as const,
+          txt: [5, 150, 105] as const,
+        },
+        {
+          label: 'PENDIENTES DE COBRO',
+          val: formatARS(monthlyReport.totalPendienteCuotas),
+          bg: [255, 251, 235] as const,
+          txt: [217, 119, 6] as const,
+        },
+      ];
+
+      boxes.forEach((b, idx) => {
+        const bx = 14 + idx * (boxW + 3);
+        pdf.setFillColor(b.bg[0], b.bg[1], b.bg[2]);
+        pdf.setDrawColor(228, 228, 231);
+        pdf.roundedRect(bx, y, boxW, 16, 2, 2, 'FD');
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(7);
+        pdf.setTextColor(113, 113, 122);
+        pdf.text(b.label, bx + 4, y + 5.5);
+        pdf.setFontSize(11);
+        pdf.setTextColor(b.txt[0], b.txt[1], b.txt[2]);
+        pdf.text(b.val, bx + 4, y + 12.5);
+      });
+
+      y += 24;
+
+      // Section 2: Ganancia del Mes por Cliente
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(10);
+      pdf.setTextColor(24, 24, 27);
+      pdf.text('2. DETALLE DE GANANCIA DEL MES POR CLIENTE', 14, y);
+      y += 4;
+
+      const drawTableHeader = (startY: number) => {
+        pdf.setFillColor(24, 24, 27);
+        pdf.rect(14, startY, pageW - 28, 7.5, 'F');
+        pdf.setTextColor(255, 255, 255);
+        pdf.setFont('helvetica', 'bold');
+        pdf.setFontSize(7.5);
+        pdf.text('CLIENTE', 17, startY + 5);
+        pdf.text('UNIDAD', 84, startY + 5);
+        pdf.text('COBRADO MES', 152, startY + 5, { align: 'right' });
+        pdf.text('GANANCIA MES', pageW - 17, startY + 5, { align: 'right' });
+        return startY + 7.5;
+      };
+
+      y = drawTableHeader(y);
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(8);
+
+      if (monthlyReport.gananciaPorCliente.length === 0) {
+        pdf.setTextColor(113, 113, 122);
+        pdf.text('No se registran movimientos de cuotas en este mes.', 17, y + 6);
+        y += 10;
+      } else {
+        monthlyReport.gananciaPorCliente.forEach((c, idx) => {
+          if (y > pageH - 45) {
+            pdf.addPage();
+            y = drawTableHeader(16);
+            pdf.setFont('helvetica', 'normal');
+            pdf.setFontSize(8);
+          }
+          if (idx % 2 === 1) {
+            pdf.setFillColor(248, 250, 252);
+            pdf.rect(14, y, pageW - 28, 6.5, 'F');
+          }
+          pdf.setTextColor(24, 24, 27);
+          pdf.text(c.clienteNombre.slice(0, 32), 17, y + 4.5);
+          pdf.setTextColor(82, 82, 91);
+          pdf.text(c.vehiculoNombre.slice(0, 28), 84, y + 4.5);
+          pdf.setTextColor(24, 24, 27);
+          pdf.text(formatARS(c.cobradoMes), 152, y + 4.5, { align: 'right' });
+          pdf.setFont('helvetica', 'bold');
+          pdf.setTextColor(5, 150, 105);
+          pdf.text(formatARS(c.gananciaMes), pageW - 17, y + 4.5, { align: 'right' });
+          pdf.setFont('helvetica', 'normal');
+          y += 6.5;
+        });
+      }
+
+      if (y > pageH - 55) {
+        pdf.addPage();
+        y = 18;
+      } else {
+        y += 8;
+      }
+
+      // Section 3: Resumen Ejecutivo
+      pdf.setFillColor(244, 244, 245);
+      pdf.setDrawColor(212, 212, 216);
+      pdf.roundedRect(14, y, pageW - 28, 36, 2, 2, 'FD');
+
+      pdf.setFont('helvetica', 'bold');
+      pdf.setFontSize(9.5);
+      pdf.setTextColor(24, 24, 27);
+      pdf.text(`RESUMEN EJECUTIVO — ${monthlyReport.mesLabelUpper}`, 18, y + 7);
+
+      pdf.setFont('helvetica', 'normal');
+      pdf.setFontSize(8.5);
+      const summaryLeft = [
+        `Ingresos totales previstos: ${formatARS(monthlyReport.totalProgramadoCuotas)}`,
+        `Ganancia total estimada: ${formatARS(monthlyReport.gananciaPrevistaMes)}`,
+        `Recuperación de capital prevista: ${formatARS(monthlyReport.recuperacionPrevistaMes)}`,
+        `Pendiente de ingresar: ${formatARS(monthlyReport.totalPendienteCuotas)}`,
+      ];
+      summaryLeft.forEach((line, i) => {
+        pdf.text(line, 18, y + 14 + i * 5.2);
+      });
+
+      const summaryRight = [
+        `Cobrado en recuperación (real): ${formatARS(monthlyReport.cobradoRecuperacionMes)}`,
+        `Cobrado de ganancia (real): ${formatARS(monthlyReport.cobradoGananciaMes)}`,
+        `Total financiado en la calle: ${formatARS(metrics.totalEnLaCalle)}`,
+        `Inversión total a costo: ${formatARS(metrics.inversionTotalACosto)}`,
+      ];
+      summaryRight.forEach((line, i) => {
+        pdf.text(line, pageW - 18, y + 14 + i * 5.2, { align: 'right' });
+      });
+
+      pdf.setFontSize(7.5);
+      pdf.setTextColor(161, 161, 170);
+      pdf.text(
+        'LAYUS MOTORS OK • Termas de Río Hondo, Santiago del Estero • Reporte interno',
+        pageW / 2,
+        pageH - 10,
+        { align: 'center' }
+      );
+
+      pdf.save(`Reporte-LayusMotors-${reportMonth}.pdf`);
+    } finally {
+      setDownloadingPdf(false);
+    }
   };
 
   const porcentajeCobroMes =
@@ -602,6 +804,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={handleDownloadMonthlyPdf}
+              disabled={downloadingPdf}
+              className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-[#DC2626] hover:bg-[#B91C1C] text-white text-xs font-bold tracking-wide transition-colors cursor-pointer shadow-sm disabled:opacity-50"
+            >
+              {downloadingPdf ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin" />
+              ) : (
+                <Download className="w-3.5 h-3.5" />
+              )}
+              DESCARGAR
+            </button>
             <button
               type="button"
               onClick={handleCopyReport}
