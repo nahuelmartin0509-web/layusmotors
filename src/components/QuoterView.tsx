@@ -111,8 +111,12 @@ export const QuoterView: React.FC<QuoterViewProps> = ({
   const precioNum = Number(precioVenta) || 0;
   const entregaNum = Number(entregaInicial) || 0;
   const saldoBase = Math.max(0, precioNum - entregaNum);
-  const recargoNum = Number(recargoPorcentaje) || 0;
-  const saldoFinanciado = Math.round(saldoBase * (1 + recargoNum / 100));
+  const tasaAnualNum = Number(recargoPorcentaje) || 0;
+  const cuotasValidas = Math.max(1, cantidadCuotas);
+  const recargoTotalPorcentaje = tasaAnualNum * (cuotasValidas / 12);
+  const saldoFinanciado = Math.round(
+    saldoBase * (1 + recargoTotalPorcentaje / 100)
+  );
 
   const equalCuotas: Installment[] = useMemo(() => {
     const n = Math.max(1, cantidadCuotas);
@@ -368,20 +372,20 @@ export const QuoterView: React.FC<QuoterViewProps> = ({
               <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 bg-zinc-50 border border-zinc-200 rounded-xl p-4">
                 <div>
                   <label className="block text-[11px] text-zinc-600 mb-1">
-                    Cantidad de Cuotas
+                    Cantidad de Cuotas (Meses)
                   </label>
                   <input
                     type="number"
                     min={1}
                     max={48}
                     value={cantidadCuotas}
-                    onChange={(e) => setCantidadCuotas(Number(e.target.value))}
+                    onChange={(e) => setCantidadCuotas(Math.max(1, Number(e.target.value) || 1))}
                     className="w-full bg-white border border-zinc-200 rounded-lg px-3 py-2 text-xs text-zinc-900"
                   />
                 </div>
                 <div>
                   <label className="block text-[11px] text-zinc-600 mb-1">
-                    Recargo / Interés (%)
+                    Interés Anual (%)
                   </label>
                   <input
                     type="number"
@@ -391,6 +395,13 @@ export const QuoterView: React.FC<QuoterViewProps> = ({
                     onChange={(e) => setRecargoPorcentaje(e.target.value)}
                     className="w-full bg-white border border-zinc-200 rounded-lg px-3 py-2 text-xs text-zinc-900"
                   />
+                  <span className="block text-[10px] text-zinc-500 mt-1">
+                    Recargo total ({(cuotasValidas / 12).toFixed(cuotasValidas % 12 === 0 ? 0 : 1)}{' '}
+                    {cuotasValidas === 12 ? 'año' : 'años'}):{' '}
+                    <strong className="text-zinc-800">
+                      {Number(recargoTotalPorcentaje.toFixed(2))}%
+                    </strong>
+                  </span>
                 </div>
                 <div>
                   <label className="block text-[11px] text-zinc-600 mb-1">
