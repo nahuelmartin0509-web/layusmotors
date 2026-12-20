@@ -517,7 +517,9 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   </div>
                   <div>
                     <span className="block text-[10px] text-emerald-700 uppercase font-medium">
-                      Ganancia (ROI {selectedItem.summary.roiPorcentaje}%)
+                      {selectedItem.summary.costoTotal === 0
+                        ? 'Ganancia (100%)'
+                        : `Ganancia (ROI ${selectedItem.summary.roiPorcentaje}%)`}
                     </span>
                     <span className="font-extrabold text-emerald-600 mt-0.5 block">
                       {formatARS(selectedItem.summary.gananciaRealCobrada)} /{' '}
@@ -526,20 +528,38 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   </div>
                 </div>
 
-                {/* Permuta Detail if present */}
-                {selectedItem.op.permuta && (
-                  <div className="rounded-xl bg-blue-50 border border-blue-200 px-3.5 py-2.5 text-xs flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-blue-900">
-                      <strong>Permuta recibida:</strong> {selectedItem.op.permuta.descripcion} (
-                      {formatARS(selectedItem.op.permuta.valorToma)})
-                    </span>
-                    {selectedItem.op.permuta.agregadoAlStock && (
-                      <span className="px-2 py-0.5 rounded-md bg-white border border-blue-200 text-[10px] font-semibold text-blue-700">
-                        Sumado al Catálogo
-                      </span>
-                    )}
-                  </div>
-                )}
+                {/* Permuta(s) Detail if present */}
+                {(() => {
+                  const permutas =
+                    selectedItem.op.permutas && selectedItem.op.permutas.length > 0
+                      ? selectedItem.op.permutas
+                      : selectedItem.op.permuta
+                        ? [selectedItem.op.permuta]
+                        : [];
+                  if (permutas.length === 0) return null;
+                  return (
+                    <div className="rounded-xl bg-blue-50 border border-blue-200 px-3.5 py-2.5 text-xs space-y-1.5">
+                      {permutas.map((p, idx) => (
+                        <div
+                          key={idx}
+                          className="flex flex-wrap items-center justify-between gap-2"
+                        >
+                          <span className="text-blue-900">
+                            <strong>
+                              Permuta{permutas.length > 1 ? ` #${idx + 1}` : ''}:
+                            </strong>{' '}
+                            {p.descripcion} ({formatARS(p.valorToma)})
+                          </span>
+                          {p.agregadoAlStock && (
+                            <span className="px-2 py-0.5 rounded-md bg-white border border-blue-200 text-[10px] font-semibold text-blue-700">
+                              Sumado al Catálogo
+                            </span>
+                          )}
+                        </div>
+                      ))}
+                    </div>
+                  );
+                })()}
 
                 {/* Capital Recovery Progress Bar & Editable Cost */}
                 <div className="rounded-xl bg-zinc-50 border border-zinc-200 p-3.5 space-y-2">
@@ -614,7 +634,11 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   </div>
 
                   <p className="text-[11px] text-zinc-600">
-                    {selectedItem.summary.capital100Recuperado ? (
+                    {selectedItem.summary.costoTotal === 0 ? (
+                      <span className="font-semibold text-emerald-700">
+                        Costo $0. Todo ingreso registrado es 100% Ganancia Neta.
+                      </span>
+                    ) : selectedItem.summary.capital100Recuperado ? (
                       <span className="font-semibold text-emerald-700">
                         Capital 100% recuperado ({formatARS(selectedItem.summary.capitalRecuperadoReal)} /{' '}
                         {formatARS(selectedItem.summary.costoTotal)}). Todo ingreso adicional es Ganancia Neta.

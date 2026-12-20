@@ -19,6 +19,7 @@ export interface Vehicle {
   modelo: string;
   categoria?: VehicleCategory;
   modalidad?: VehicleOwnership; // 'propio' | 'consignacion'
+  esConsignacion?: boolean; // true si es unidad en consignación (excluye de inversión propia)
   gananciaConsignacion?: number; // Ganancia estimada manual cuando está en consignación
   anio: number;
   kilometraje?: string;
@@ -112,6 +113,7 @@ export interface ClientOperation {
   entregaInicial: number; // Entrega inicial total (efectivo + permuta)
   entregaEfectivo?: number;
   permuta?: TradeInPermuta | null;
+  permutas?: TradeInPermuta[];
   saldoFinanciado: number;
 
   // Plan de cuotas
@@ -162,6 +164,7 @@ export interface CashSale {
   metodoPago: CashSalePaymentMethod;
   entregaEfectivo?: number;
   permuta?: TradeInPermuta | null;
+  permutas?: TradeInPermuta[];
   observaciones?: string;
   reciboNumero?: number;
   createdAt: string;

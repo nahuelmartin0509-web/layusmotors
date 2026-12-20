@@ -95,12 +95,15 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     }
   };
 
+  const isConsignacion = (v: Vehicle) =>
+    Boolean(v.esConsignacion || v.modalidad === 'consignacion');
+
   const filtered = vehicles.filter((v) => {
     const matchesStatus =
       filter === 'todos'
         ? true
         : filter === 'consignacion'
-          ? v.modalidad === 'consignacion'
+          ? isConsignacion(v)
           : v.estado === filter;
     const q = search.trim().toLowerCase();
     const matchesSearch =
@@ -113,7 +116,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
     return matchesStatus && matchesSearch;
   });
 
-  const consignaciones = vehicles.filter((v) => v.modalidad === 'consignacion');
+  const consignaciones = vehicles.filter(isConsignacion);
   const totalCostoConsignacion = consignaciones.reduce((acc, v) => acc + (v.costo || 0), 0);
   const totalGananciaConsignacion = consignaciones.reduce(
     (acc, v) =>
@@ -368,7 +371,7 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                     )}
                     <div className="absolute top-3 left-3 flex flex-wrap items-center gap-1.5">
                       {getStatusBadge(v.estado)}
-                      {v.modalidad === 'consignacion' && (
+                      {isConsignacion(v) && (
                         <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-indigo-600 text-white shadow-sm">
                           Consignación
                         </span>

@@ -127,9 +127,19 @@ export const ApprovePaymentModal: React.FC<ApprovePaymentModalProps> = ({
 
           <div className="grid grid-cols-2 gap-3">
             <div>
-              <label className="block text-xs font-medium text-zinc-600 mb-1.5">
-                Fecha Real de Pago
-              </label>
+              <div className="flex items-center justify-between mb-1.5">
+                <label className="block text-xs font-medium text-zinc-600">
+                  Fecha de pago
+                </label>
+                <button
+                  type="button"
+                  onClick={() => handleDateChange(installment.fechaVencimiento)}
+                  className="text-[10px] font-semibold text-[#DC2626] hover:underline cursor-pointer"
+                  title="Autocompletar con la fecha de vencimiento de esta cuota"
+                >
+                  Usar vto (histórico)
+                </button>
+              </div>
               <input
                 type="date"
                 required

@@ -764,7 +764,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               Inversión Total a Costo
             </h3>
             <p className="text-[11px] text-zinc-500 mt-0.5">
-              Capital invertido entre operaciones + stock disponible
+              Capital propio invertido (excluye consignaciones)
             </p>
           </div>
           <div>
@@ -779,7 +779,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </span>
               </div>
               <div className="flex justify-between">
-                <span>Costo en stock disponible/señado:</span>
+                <span>Costo en stock propio disponible/señado:</span>
                 <span className="font-semibold text-zinc-900">
                   {formatARS(
                     Math.max(0, metrics.inversionTotalACosto - metrics.inversionTotalGlobal)
@@ -1009,15 +1009,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <thead>
                   <tr className="border-b border-zinc-200 text-[11px] font-medium text-zinc-500 uppercase tracking-wider">
                     <th className="pb-3 pr-3">Cliente / Unidad</th>
-                    <th className="pb-3 px-3">Cuotas</th>
-                    <th className="pb-3 px-3">Próx. Vto</th>
-                    <th className="pb-3 px-3 text-right">Saldo Pendiente</th>
-                    <th className="pb-3 pl-3 text-right">Acción</th>
+                    <th className="pb-3 px-2">Cuotas</th>
+                    <th className="pb-3 px-2 text-right">Cuota Mes</th>
+                    <th className="pb-3 px-2 text-right">Total Cobrado / Ganancia</th>
+                    <th className="pb-3 px-2">Próx. Vto</th>
+                    <th className="pb-3 px-2 text-right">Saldo Pendiente</th>
+                    <th className="pb-3 pl-2 text-right">Acción</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100 text-sm">
                   {metrics.clientesConSaldo.map(({ op, summary }) => {
                     const isAtrasado = summary.grupoEstado === 'atrasado';
+                    const currentMonthKey = getTodayISO().slice(0, 7);
+                    const cuotasEsteMes = op.cuotas.filter((c) =>
+                      c.fechaVencimiento.startsWith(currentMonthKey)
+                    );
+                    const montoCuotaMes = cuotasEsteMes.reduce(
+                      (acc, c) => acc + c.monto,
+                      0
+                    );
+                    const cuotaMesPagada =
+                      cuotasEsteMes.length > 0 &&
+                      cuotasEsteMes.every((c) => c.estado !== 'pendiente');
+
                     return (
                       <tr
                         key={op.id}
@@ -1031,12 +1045,38 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             {op.vehiculoNombre}
                           </div>
                         </td>
-                        <td className="py-3.5 px-3">
+                        <td className="py-3.5 px-2">
                           <span className="inline-flex items-center px-2 py-0.5 rounded-md text-xs font-medium bg-zinc-100 border border-zinc-200 text-zinc-800">
                             {summary.cuotasAbonadas}/{summary.cuotasTotales}
                           </span>
                         </td>
-                        <td className="py-3.5 px-3">
+                        <td className="py-3.5 px-2 text-right">
+                          {cuotasEsteMes.length > 0 ? (
+                            <div>
+                              <span className="text-xs font-bold text-zinc-900 block">
+                                {formatARS(montoCuotaMes)}
+                              </span>
+                              <span
+                                className={`text-[10px] font-medium ${
+                                  cuotaMesPagada ? 'text-emerald-600' : 'text-amber-600'
+                                }`}
+                              >
+                                {cuotaMesPagada ? 'Pagada' : 'Pendiente'}
+                              </span>
+                            </div>
+                          ) : (
+                            <span className="text-xs text-zinc-400">—</span>
+                          )}
+                        </td>
+                        <td className="py-3.5 px-2 text-right">
+                          <div className="text-xs font-bold text-zinc-900">
+                            {formatARS(summary.totalIngresadoReal)}
+                          </div>
+                          <div className="text-[10px] font-semibold text-emerald-600">
+                            Ganancia: {formatARS(summary.gananciaRealCobrada)}
+                          </div>
+                        </td>
+                        <td className="py-3.5 px-2">
                           <div className="flex items-center gap-1.5">
                             <span
                               className={`w-2 h-2 rounded-full ${
@@ -1048,10 +1088,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             </span>
                           </div>
                         </td>
-                        <td className="py-3.5 px-3 text-right font-bold text-zinc-900 text-xs sm:text-sm">
+                        <td className="py-3.5 px-2 text-right font-bold text-zinc-900 text-xs sm:text-sm">
                           {formatARS(summary.saldoPendiente)}
                         </td>
-                        <td className="py-3.5 pl-3 text-right">
+                        <td className="py-3.5 pl-2 text-right">
                           <button
                             onClick={() => onSelectOperation(op.id)}
                             className="px-2.5 py-1.5 rounded-lg bg-zinc-100 hover:bg-[#DC2626] border border-zinc-200 hover:border-[#DC2626] text-xs font-medium text-zinc-800 hover:text-white transition-colors cursor-pointer"

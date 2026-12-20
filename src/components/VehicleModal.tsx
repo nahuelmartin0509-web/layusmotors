@@ -29,7 +29,9 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({
     vehicle?.categoria || 'Moto'
   );
   const [modalidad, setModalidad] = useState<VehicleOwnership>(
-    vehicle?.modalidad || 'propio'
+    vehicle?.esConsignacion || vehicle?.modalidad === 'consignacion'
+      ? 'consignacion'
+      : 'propio'
   );
   const [anio, setAnio] = useState<number>(vehicle?.anio || new Date().getFullYear());
   const [kilometraje, setKilometraje] = useState(vehicle?.kilometraje || '');
@@ -123,6 +125,7 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({
         modelo: modelo.trim() || nombre.trim(),
         categoria: categoria.trim() || 'Otro',
         modalidad,
+        esConsignacion: modalidad === 'consignacion',
         ...(modalidad === 'consignacion'
           ? { gananciaConsignacion: gananciaManualNum }
           : {}),
@@ -337,10 +340,23 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({
               </div>
             </div>
 
-            <div className="sm:col-span-2">
-              <label className="block text-xs font-medium text-zinc-600 mb-1.5">
-                Modalidad de Stock
-              </label>
+            <div className="sm:col-span-2 space-y-2">
+              <div className="flex items-center justify-between">
+                <label className="block text-xs font-medium text-zinc-600">
+                  Modalidad de Stock
+                </label>
+                <label className="inline-flex items-center gap-2 text-xs font-semibold text-indigo-700 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={modalidad === 'consignacion'}
+                    onChange={(e) =>
+                      setModalidad(e.target.checked ? 'consignacion' : 'propio')
+                    }
+                    className="accent-indigo-600 w-4 h-4"
+                  />
+                  Unidad en consignación
+                </label>
+              </div>
               <div className="grid grid-cols-2 gap-2">
                 <button
                   type="button"

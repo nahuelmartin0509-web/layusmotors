@@ -136,7 +136,9 @@ export function getOperationSummary(
   const capital100Recuperado = capitalFaltanteReal <= 0;
   const gananciaRealCobrada = Math.max(0, totalIngresadoReal - costoTotal);
   const roiPorcentaje =
-    costoTotal > 0 ? Math.round((gananciaFinanciadaTotal / costoTotal) * 100) : 0;
+    costoTotal > 0 && Number.isFinite(gananciaFinanciadaTotal / costoTotal)
+      ? Math.round((gananciaFinanciadaTotal / costoTotal) * 100)
+      : 0;
 
   const desglosePorCuota = computeInstallmentBreakdowns(
     costoTotal,
@@ -350,7 +352,12 @@ export function computeDashboardMetrics(
     gananciaContadoHistorico + gananciaFinanciacionCobradaHistorico;
 
   const inversionStockDisponible = vehicles
-    .filter((v) => v.estado !== 'vendido')
+    .filter(
+      (v) =>
+        v.estado !== 'vendido' &&
+        !v.esConsignacion &&
+        v.modalidad !== 'consignacion'
+    )
     .reduce((acc, v) => acc + (v.costo || 0), 0);
   const inversionTotalACosto = inversionTotalGlobal + inversionStockDisponible;
 

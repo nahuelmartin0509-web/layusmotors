@@ -172,14 +172,33 @@ export const EditInstallmentModal: React.FC<EditInstallmentModalProps> = ({
             <div className="space-y-3 bg-emerald-50/70 border border-emerald-200 rounded-xl p-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <label className="block text-[11px] font-medium text-emerald-900 mb-1">
-                    Fecha Real de Pago
-                  </label>
+                  <div className="flex items-center justify-between mb-1">
+                    <label className="block text-[11px] font-medium text-emerald-900">
+                      Fecha de pago
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setFechaPagoReal(fechaVencimiento);
+                        setEstadoPago('En fecha');
+                      }}
+                      className="text-[10px] font-semibold text-[#DC2626] hover:underline cursor-pointer"
+                      title="Usar fecha de vencimiento (pago histórico)"
+                    >
+                      Usar vto (histórico)
+                    </button>
+                  </div>
                   <input
                     type="date"
                     required
                     value={fechaPagoReal}
-                    onChange={(e) => setFechaPagoReal(e.target.value)}
+                    onChange={(e) => {
+                      const d = e.target.value;
+                      setFechaPagoReal(d);
+                      if (d < fechaVencimiento) setEstadoPago('Adelantada');
+                      else if (d > fechaVencimiento) setEstadoPago('Atrasada');
+                      else setEstadoPago('En fecha');
+                    }}
                     className="w-full bg-white border border-emerald-300 rounded-lg px-2.5 py-1.5 text-xs text-zinc-900"
                   />
                 </div>

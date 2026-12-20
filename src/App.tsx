@@ -157,23 +157,32 @@ export function App() {
       });
     }
 
-    // If trade-in (Permuta) was checked to be added to stock, create it as Disponible
-    if (op.permuta?.agregadoAlStock && op.permuta.descripcion) {
-      const now = new Date().toISOString();
-      await saveVehicle({
-        id: op.permuta.vehiculoStockId || `veh-permuta-${Date.now()}`,
-        nombre: op.permuta.descripcion,
-        modelo: op.permuta.descripcion,
-        anio: new Date().getFullYear(),
-        kilometraje: '',
-        detalles: `Tomado en parte de pago (permuta) en operación de ${op.clienteNombre}. Ajustar precio de venta contado.`,
-        fotos: [],
-        costo: op.permuta.valorToma,
-        precioContado: op.permuta.valorToma,
-        estado: 'disponible',
-        createdAt: now,
-        updatedAt: now,
-      });
+    // If trade-ins (Permutas) were checked to be added to stock, create them as Disponible
+    const permutasToCreate =
+      opToSave.permutas && opToSave.permutas.length > 0
+        ? opToSave.permutas
+        : opToSave.permuta
+          ? [opToSave.permuta]
+          : [];
+    for (let i = 0; i < permutasToCreate.length; i++) {
+      const p = permutasToCreate[i];
+      if (p.agregadoAlStock && p.descripcion) {
+        const now = new Date().toISOString();
+        await saveVehicle({
+          id: p.vehiculoStockId || `veh-permuta-${Date.now()}-${i}`,
+          nombre: p.descripcion,
+          modelo: p.descripcion,
+          anio: new Date().getFullYear(),
+          kilometraje: '',
+          detalles: `Tomado en parte de pago (permuta) en operación de ${opToSave.clienteNombre}. Ajustar precio de venta contado.`,
+          fotos: [],
+          costo: p.valorToma,
+          precioContado: p.valorToma,
+          estado: 'disponible',
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
     }
 
     if (emitInitialReceipt && op.entregaInicial > 0 && reciboEntregaInicial) {
@@ -286,6 +295,39 @@ export function App() {
         ? updatedOp.fechaFinalizacion || lastPaidDate || updatedOp.fechaVenta
         : undefined,
     });
+
+    // Also add any newly-checked permutas from EditOperationModal if not already in stock
+    const editPermutas =
+      updatedOp.permutas && updatedOp.permutas.length > 0
+        ? updatedOp.permutas
+        : updatedOp.permuta
+          ? [updatedOp.permuta]
+          : [];
+    for (let i = 0; i < editPermutas.length; i++) {
+      const p = editPermutas[i];
+      if (
+        p.agregadoAlStock &&
+        p.descripcion &&
+        p.vehiculoStockId &&
+        !vehicles.some((v) => v.id === p.vehiculoStockId)
+      ) {
+        const now = new Date().toISOString();
+        await saveVehicle({
+          id: p.vehiculoStockId,
+          nombre: p.descripcion,
+          modelo: p.descripcion,
+          anio: new Date().getFullYear(),
+          kilometraje: '',
+          detalles: `Tomado en parte de pago (permuta) en operación de ${updatedOp.clienteNombre}. Ajustar precio de venta contado.`,
+          fotos: [],
+          costo: p.valorToma,
+          precioContado: p.valorToma,
+          estado: 'disponible',
+          createdAt: now,
+          updatedAt: now,
+        });
+      }
+    }
   };
 
   const handleCreateCashSale = async (

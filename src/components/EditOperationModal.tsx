@@ -30,20 +30,42 @@ export const EditOperationModal: React.FC<EditOperationModalProps> = ({
     String(operation.vehiculoCosto || 0)
   );
 
+  const existingPermutas =
+    operation.permutas && operation.permutas.length > 0
+      ? operation.permutas
+      : operation.permuta
+        ? [operation.permuta]
+        : [];
+
   const initialEfectivo =
     operation.entregaEfectivo !== undefined
       ? operation.entregaEfectivo
-      : Math.max(0, operation.entregaInicial - (operation.permuta?.valorToma || 0));
+      : Math.max(
+          0,
+          operation.entregaInicial -
+            existingPermutas.reduce((acc, p) => acc + (p.valorToma || 0), 0)
+        );
 
   const [entregaEfectivo, setEntregaEfectivo] = useState<string>(
     String(initialEfectivo)
   );
-  const [hasPermuta, setHasPermuta] = useState(Boolean(operation.permuta));
-  const [permutaDescripcion, setPermutaDescripcion] = useState(
-    operation.permuta?.descripcion || ''
-  );
-  const [permutaValor, setPermutaValor] = useState<string>(
-    String(operation.permuta?.valorToma || 0)
+  const [hasPermuta, setHasPermuta] = useState(existingPermutas.length > 0);
+  const [permutasList, setPermutasList] = useState<
+    Array<{
+      descripcion: string;
+      valorToma: string;
+      agregadoAlStock: boolean;
+      vehiculoStockId?: string;
+    }>
+  >(
+    existingPermutas.length > 0
+      ? existingPermutas.map((p) => ({
+          descripcion: p.descripcion,
+          valorToma: String(p.valorToma),
+          agregadoAlStock: Boolean(p.agregadoAlStock),
+          vehiculoStockId: p.vehiculoStockId,
+        }))
+      : [{ descripcion: '', valorToma: '0', agregadoAlStock: true }]
   );
 
   const [cuotas, setCuotas] = useState<Installment[]>(
@@ -54,7 +76,12 @@ export const EditOperationModal: React.FC<EditOperationModalProps> = ({
   const [error, setError] = useState('');
 
   const efectivoNum = Math.max(0, Number(entregaEfectivo) || 0);
-  const permutaNum = hasPermuta ? Math.max(0, Number(permutaValor) || 0) : 0;
+  const permutaNum = hasPermuta
+    ? permutasList.reduce(
+        (acc, p) => acc + Math.max(0, Number(p.valorToma) || 0),
+        0
+      )
+    : 0;
   const entregaTotal = efectivoNum + permutaNum;
   const sumaCuotas = cuotas.reduce((acc, c) => acc + (Number(c.monto) || 0), 0);
   const precioTotalCalculado = entregaTotal + sumaCuotas;
@@ -112,8 +139,13 @@ export const EditOperationModal: React.FC<EditOperationModalProps> = ({
       setError('Nombre, D.N.I. y Teléfono son obligatorios.');
       return;
     }
-    if (hasPermuta && (!permutaDescripcion.trim() || permutaNum <= 0)) {
-      setError('Completá la descripción y valor de toma de la permuta.');
+    if (
+      hasPermuta &&
+      permutasList.some(
+        (p) => !p.descripcion.trim() || (Number(p.valorToma) || 0) <= 0
+      )
+    ) {
+      setError('Completá la descripción y valor de toma de cada permuta.');
       return;
     }
 
@@ -125,6 +157,21 @@ export const EditOperationModal: React.FC<EditOperationModalProps> = ({
         numero: idx + 1,
         monto: Math.max(0, Number(c.monto) || 0),
       }));
+
+      const builtPermutas = hasPermuta
+        ? permutasList.map((p, idx) => {
+            const val = Math.max(0, Number(p.valorToma) || 0);
+            const stockId = p.agregadoAlStock
+              ? p.vehiculoStockId || `veh-permuta-${Date.now()}-${idx}`
+              : undefined;
+            return {
+              descripcion: p.descripcion.trim().toUpperCase(),
+              valorToma: val,
+              agregadoAlStock: p.agregadoAlStock,
+              ...(stockId ? { vehiculoStockId: stockId } : {}),
+            };
+          })
+        : [];
 
       const updated: ClientOperation = {
         ...operation,
@@ -138,18 +185,8 @@ export const EditOperationModal: React.FC<EditOperationModalProps> = ({
         fechaVenta,
         entregaEfectivo: efectivoNum,
         entregaInicial: entregaTotal,
-        permuta: hasPermuta
-          ? {
-              descripcion: permutaDescripcion.trim().toUpperCase(),
-              valorToma: permutaNum,
-              ...(operation.permuta?.agregadoAlStock !== undefined
-                ? { agregadoAlStock: operation.permuta.agregadoAlStock }
-                : {}),
-              ...(operation.permuta?.vehiculoStockId
-                ? { vehiculoStockId: operation.permuta.vehiculoStockId }
-                : {}),
-            }
-          : null,
+        permuta: builtPermutas[0] || null,
+        permutas: builtPermutas,
         saldoFinanciado: sumaCuotas,
         precioTotal: precioTotalCalculado,
         cuotas: normalizedCuotas,
@@ -308,7 +345,7 @@ export const EditOperationModal: React.FC<EditOperationModalProps> = ({
               <label className="flex items-center justify-between cursor-pointer">
                 <span className="flex items-center gap-2 text-xs font-semibold text-zinc-800">
                   <Repeat className="w-4 h-4 text-[#DC2626]" />
-                  Incluir Permuta (Vehículo en parte de pago)
+                  Incluir Permuta(s) (Vehículos en parte de pago)
                 </span>
                 <input
                   type="checkbox"
@@ -319,30 +356,103 @@ export const EditOperationModal: React.FC<EditOperationModalProps> = ({
               </label>
 
               {hasPermuta && (
-                <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-zinc-200">
-                  <div className="sm:col-span-2">
-                    <label className="block text-[11px] text-zinc-600 mb-1">
-                      Descripción de la permuta
-                    </label>
-                    <input
-                      type="text"
-                      value={permutaDescripcion}
-                      onChange={(e) => setPermutaDescripcion(e.target.value)}
-                      className="w-full bg-white border border-zinc-200 rounded-lg px-3 py-1.5 text-xs text-zinc-900"
-                    />
-                  </div>
-                  <div>
-                    <label className="block text-[11px] text-zinc-600 mb-1">
-                      Valor de toma ($)
-                    </label>
-                    <input
-                      type="number"
-                      min={0}
-                      value={permutaValor}
-                      onChange={(e) => setPermutaValor(e.target.value)}
-                      className="w-full bg-white border border-zinc-200 rounded-lg px-3 py-1.5 text-xs font-semibold text-zinc-900"
-                    />
-                  </div>
+                <div className="space-y-2.5 pt-2 border-t border-zinc-200">
+                  {permutasList.map((p, idx) => (
+                    <div
+                      key={idx}
+                      className="rounded-xl bg-white border border-zinc-200 p-3 space-y-2"
+                    >
+                      <div className="flex items-center justify-between">
+                        <span className="text-[11px] font-bold text-zinc-700">
+                          Permuta #{idx + 1}
+                        </span>
+                        {permutasList.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() =>
+                              setPermutasList((prev) =>
+                                prev.filter((_, i) => i !== idx)
+                              )
+                            }
+                            className="text-rose-600 hover:text-rose-700 text-[11px] font-medium flex items-center gap-1 cursor-pointer"
+                          >
+                            <Trash2 className="w-3 h-3" /> Quitar
+                          </button>
+                        )}
+                      </div>
+                      <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
+                        <div className="sm:col-span-2">
+                          <input
+                            type="text"
+                            value={p.descripcion}
+                            onChange={(e) =>
+                              setPermutasList((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx
+                                    ? { ...item, descripcion: e.target.value }
+                                    : item
+                                )
+                              )
+                            }
+                            placeholder="Descripción / Modelo"
+                            className="w-full bg-zinc-50 border border-zinc-200 rounded-lg px-3 py-1.5 text-xs text-zinc-900"
+                          />
+                        </div>
+                        <div>
+                          <input
+                            type="number"
+                            min={0}
+                            value={p.valorToma}
+                            onChange={(e) =>
+                              setPermutasList((prev) =>
+                                prev.map((item, i) =>
+                                  i === idx
+                                    ? { ...item, valorToma: e.target.value }
+                                    : item
+                                )
+                              )
+                            }
+                            placeholder="Valor de toma $"
+                            className="w-full bg-zinc-50 border border-zinc-200 rounded-lg px-3 py-1.5 text-xs font-semibold text-zinc-900"
+                          />
+                        </div>
+                      </div>
+                      <label className="flex items-center gap-2 text-[11px] text-zinc-700 cursor-pointer">
+                        <input
+                          type="checkbox"
+                          checked={p.agregadoAlStock}
+                          onChange={(e) =>
+                            setPermutasList((prev) =>
+                              prev.map((item, i) =>
+                                i === idx
+                                  ? { ...item, agregadoAlStock: e.target.checked }
+                                  : item
+                              )
+                            )
+                          }
+                          className="accent-emerald-600"
+                        />
+                        <span>
+                          {p.vehiculoStockId
+                            ? 'Vinculado al Stock'
+                            : 'Sumar al Stock como Disponible si aún no está'}
+                        </span>
+                      </label>
+                    </div>
+                  ))}
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setPermutasList((prev) => [
+                        ...prev,
+                        { descripcion: '', valorToma: '0', agregadoAlStock: true },
+                      ])
+                    }
+                    className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white hover:bg-zinc-100 border border-zinc-300 text-xs font-semibold text-zinc-800 cursor-pointer"
+                  >
+                    <Plus className="w-3.5 h-3.5 text-[#DC2626]" />
+                    Agregar otra permuta
+                  </button>
                 </div>
               )}
             </div>
