@@ -180,6 +180,7 @@ export interface DashboardMetrics {
   proyectadoGananciaMes: number;
   cobradoRecuperacionMes: number;
   cobradoGananciaMes: number;
+  atrasadoMesesAnteriores: number;
   capitalFinanciadoActivo: number;
   saldoPendienteTotal: number;
   gananciaContadoTotal: number;
@@ -257,6 +258,9 @@ export function computeDashboardMetrics(
   let proyectadoGananciaMes = 0;
   let cobradoRecuperacionMes = 0;
   let cobradoGananciaMes = 0;
+  let pendienteRecuperacionMes = 0;
+  let pendienteGananciaMes = 0;
+  let atrasadoMesesAnteriores = 0;
 
   let capitalFinanciadoActivo = 0;
   let saldoPendienteTotal = 0;
@@ -296,25 +300,27 @@ export function computeDashboardMetrics(
         montoGanancia: cuota.monto,
         capitalRestanteDespues: 0,
       };
+      const mora = Math.max(0, cuota.moraMonto || 0);
+      const isPaid = cuota.estado === 'abonada' || cuota.estado === 'adelantada';
 
-      // Proyectado del mes en curso: cuotas cuyo vencimiento cae en YYYY-MM
-      if (cuota.fechaVencimiento.startsWith(currentYearMonth)) {
-        proyectadoMesActual += cuota.monto;
-        proyectadoRecuperacionMes += breakdown.montoRecuperacion;
-        proyectadoGananciaMes += breakdown.montoGanancia;
-        if (cuota.estado === 'pendiente') {
-          pendienteMesActual += cuota.monto;
-        }
+      // CRITERIO ÚNICO DE CAJA DEL MES:
+      // - COBRADO = cuotas pagadas cuya fecha real de pago cae en este mes (sin importar su vencimiento)
+      // - PENDIENTE = cuotas sin pagar que vencen en este mes
+      // - TOTAL DEL MES = COBRADO + PENDIENTE (siempre cierra)
+      if (isPaid && cuota.fechaPagoReal?.startsWith(currentYearMonth)) {
+        cobradoMesActual += cuota.monto + mora;
+        cobradoRecuperacionMes += breakdown.montoRecuperacion;
+        cobradoGananciaMes += breakdown.montoGanancia + mora;
       }
 
-      // Cobrado efectivamente en el mes en curso: cuotas pagadas cuya fechaPagoReal cae en YYYY-MM
-      if (
-        (cuota.estado === 'abonada' || cuota.estado === 'adelantada') &&
-        cuota.fechaPagoReal?.startsWith(currentYearMonth)
-      ) {
-        cobradoMesActual += cuota.monto;
-        cobradoRecuperacionMes += breakdown.montoRecuperacion;
-        cobradoGananciaMes += breakdown.montoGanancia;
+      if (!isPaid && cuota.fechaVencimiento.startsWith(currentYearMonth)) {
+        pendienteMesActual += cuota.monto;
+        pendienteRecuperacionMes += breakdown.montoRecuperacion;
+        pendienteGananciaMes += breakdown.montoGanancia;
+      }
+
+      if (!isPaid && cuota.fechaVencimiento.slice(0, 7) < currentYearMonth) {
+        atrasadoMesesAnteriores += cuota.monto;
       }
 
       if (cuota.estado === 'pendiente') {
@@ -328,6 +334,10 @@ export function computeDashboardMetrics(
       }
     }
   }
+
+  proyectadoMesActual = cobradoMesActual + pendienteMesActual;
+  proyectadoRecuperacionMes = cobradoRecuperacionMes + pendienteRecuperacionMes;
+  proyectadoGananciaMes = cobradoGananciaMes + pendienteGananciaMes;
 
   let gananciaContadoMes = 0;
   let cantidadVentasContadoMes = 0;
@@ -374,6 +384,7 @@ export function computeDashboardMetrics(
     proyectadoGananciaMes,
     cobradoRecuperacionMes,
     cobradoGananciaMes,
+    atrasadoMesesAnteriores,
     capitalFinanciadoActivo,
     saldoPendienteTotal,
     gananciaContadoTotal,
@@ -406,13 +417,12 @@ export function computeMonthlyReport(
   const [yr, mo] = yearMonth.split('-').map(Number);
   const mesLabelUpper = `${(MESES_ES[(mo || 1) - 1] || '').toUpperCase()} ${yr}`;
 
-  let totalProgramadoCuotas = 0;
   let totalCobradoCuotas = 0;
   let totalPendienteCuotas = 0;
   let cobradoRecuperacionMes = 0;
   let cobradoGananciaMes = 0;
-  let recuperacionPrevistaMes = 0;
-  let gananciaPrevistaMes = 0;
+  let pendienteRecuperacionMes = 0;
+  let pendienteGananciaMes = 0;
 
   const gananciaPorCliente: MonthlyReportData['gananciaPorCliente'] = [];
 
@@ -420,6 +430,7 @@ export function computeMonthlyReport(
     const summary = getOperationSummary(op);
     let clientGananciaMes = 0;
     let clientCobradoMes = 0;
+    let clientPendienteMes = 0;
 
     for (const cuota of op.cuotas) {
       const breakdown = summary.desglosePorCuota[cuota.numero] || {
@@ -428,33 +439,29 @@ export function computeMonthlyReport(
         montoGanancia: cuota.monto,
         capitalRestanteDespues: 0,
       };
+      const mora = Math.max(0, cuota.moraMonto || 0);
+      const isPaid = cuota.estado === 'abonada' || cuota.estado === 'adelantada';
 
-      if (cuota.fechaVencimiento.startsWith(yearMonth)) {
-        totalProgramadoCuotas += cuota.monto;
-        recuperacionPrevistaMes += breakdown.montoRecuperacion;
-        gananciaPrevistaMes += breakdown.montoGanancia;
-        clientGananciaMes += breakdown.montoGanancia;
-        if (cuota.estado === 'pendiente') {
-          totalPendienteCuotas += cuota.monto;
-        }
+      // Cobrado = pagado con fecha real de pago dentro del mes (criterio de caja)
+      if (isPaid && cuota.fechaPagoReal?.startsWith(yearMonth)) {
+        totalCobradoCuotas += cuota.monto + mora;
+        cobradoRecuperacionMes += breakdown.montoRecuperacion;
+        cobradoGananciaMes += breakdown.montoGanancia + mora;
+        clientCobradoMes += cuota.monto + mora;
+        clientGananciaMes += breakdown.montoGanancia + mora;
       }
 
-      if (
-        (cuota.estado === 'abonada' || cuota.estado === 'adelantada') &&
-        cuota.fechaPagoReal?.startsWith(yearMonth)
-      ) {
-        totalCobradoCuotas += cuota.monto;
-        cobradoRecuperacionMes += breakdown.montoRecuperacion;
-        cobradoGananciaMes += breakdown.montoGanancia;
-        clientCobradoMes += cuota.monto;
-        // Si fue adelantada de otro mes, sumar también su ganancia al detalle real del cliente si no vencía este mes
-        if (!cuota.fechaVencimiento.startsWith(yearMonth)) {
-          clientGananciaMes += breakdown.montoGanancia;
-        }
+      // Pendiente = sin pagar y vence dentro del mes
+      if (!isPaid && cuota.fechaVencimiento.startsWith(yearMonth)) {
+        totalPendienteCuotas += cuota.monto;
+        pendienteRecuperacionMes += breakdown.montoRecuperacion;
+        pendienteGananciaMes += breakdown.montoGanancia;
+        clientPendienteMes += cuota.monto;
+        clientGananciaMes += breakdown.montoGanancia;
       }
     }
 
-    if (clientGananciaMes > 0 || clientCobradoMes > 0) {
+    if (clientGananciaMes > 0 || clientCobradoMes > 0 || clientPendienteMes > 0) {
       gananciaPorCliente.push({
         clienteNombre: op.clienteNombre,
         vehiculoNombre: op.vehiculoNombre,
@@ -463,6 +470,11 @@ export function computeMonthlyReport(
       });
     }
   }
+
+  // El total programado SIEMPRE es cobrado + pendiente, para que el reporte cierre
+  const totalProgramadoCuotas = totalCobradoCuotas + totalPendienteCuotas;
+  const recuperacionPrevistaMes = cobradoRecuperacionMes + pendienteRecuperacionMes;
+  const gananciaPrevistaMes = cobradoGananciaMes + pendienteGananciaMes;
 
   gananciaPorCliente.sort((a, b) => b.gananciaMes - a.gananciaMes);
 

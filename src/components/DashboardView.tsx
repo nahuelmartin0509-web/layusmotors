@@ -391,7 +391,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {formatARS(metrics.cobradoMesActual)}
             </div>
             <p className="text-xs text-zinc-500 mt-1">
-              Total a cobrar mes:{' '}
+              Total del mes (cobrado + pendiente):{' '}
               <span className="text-zinc-900 font-semibold">
                 {formatARS(metrics.proyectadoMesActual)}
               </span>{' '}
@@ -399,6 +399,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <span className="text-amber-600 font-semibold">
                 {formatARS(metrics.pendienteMesActual)}
               </span>
+              {metrics.atrasadoMesesAnteriores > 0 && (
+                <>
+                  {' '}
+                  • Atrasado de meses anteriores:{' '}
+                  <span className="text-rose-600 font-semibold">
+                    {formatARS(metrics.atrasadoMesesAnteriores)}
+                  </span>
+                </>
+              )}
             </p>
           </div>
           <div className="mt-4">
@@ -1047,9 +1056,19 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                       (acc, c) => acc + c.monto,
                       0
                     );
+                    const pendientesEsteMes = cuotasEsteMes.filter(
+                      (c) => c.estado === 'pendiente'
+                    );
                     const cuotaMesPagada =
-                      cuotasEsteMes.length > 0 &&
-                      cuotasEsteMes.every((c) => c.estado !== 'pendiente');
+                      cuotasEsteMes.length > 0 && pendientesEsteMes.length === 0;
+                    const atrasadas = summary.cuotasVencidas.filter(
+                      (c) => !c.fechaVencimiento.startsWith(currentMonthKey)
+                    );
+                    const montoAtrasado = atrasadas.reduce(
+                      (acc, c) => acc + c.monto,
+                      0
+                    );
+                    const proxima = summary.proximaCuota;
 
                     return (
                       <tr
@@ -1080,11 +1099,29 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                                   cuotaMesPagada ? 'text-emerald-600' : 'text-amber-600'
                                 }`}
                               >
-                                {cuotaMesPagada ? 'Pagada' : 'Pendiente'}
+                                {cuotaMesPagada
+                                  ? 'Pagada'
+                                  : `Pendiente (vence ${formatDateAR(
+                                      pendientesEsteMes[0]?.fechaVencimiento
+                                    )})`}
+                              </span>
+                            </div>
+                          ) : proxima ? (
+                            <div>
+                              <span className="text-xs font-semibold text-zinc-500 block">
+                                {formatARS(proxima.monto)}
+                              </span>
+                              <span className="text-[10px] text-zinc-400">
+                                No vence este mes (próx. {formatDateAR(proxima.fechaVencimiento)})
                               </span>
                             </div>
                           ) : (
                             <span className="text-xs text-zinc-400">—</span>
+                          )}
+                          {montoAtrasado > 0 && (
+                            <span className="block text-[10px] font-bold text-rose-600 mt-0.5">
+                              + {formatARS(montoAtrasado)} atrasado
+                            </span>
                           )}
                         </td>
                         <td className="py-3.5 px-2 text-right">
