@@ -17,6 +17,8 @@ import {
   FileSpreadsheet,
   Download,
   Loader2,
+  Eye,
+  X,
 } from 'lucide-react';
 import { CashSale, ClientOperation, Vehicle } from '../types';
 import { computeDashboardMetrics, computeMonthlyReport } from '../utils/finance';
@@ -48,6 +50,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   );
   const [copiedReport, setCopiedReport] = useState(false);
   const [downloadingPdf, setDownloadingPdf] = useState(false);
+  const [showMonthDetail, setShowMonthDetail] = useState<string | null>(null);
 
   const metrics = computeDashboardMetrics(operations, vehicles, cashSales);
   const monthlyReport = computeMonthlyReport(operations, reportMonth);
@@ -409,6 +412,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 style={{ width: `${porcentajeCobroMes}%` }}
               />
             </div>
+            <button
+              type="button"
+              onClick={() => setShowMonthDetail(getTodayISO().slice(0, 7))}
+              className="mt-3 w-full py-1.5 px-2.5 rounded-lg bg-zinc-50 hover:bg-zinc-100 border border-zinc-200 text-[11px] font-semibold text-zinc-700 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+            >
+              <Eye className="w-3.5 h-3.5 text-emerald-600" />
+              Ver qué cuotas suman este mes
+            </button>
           </div>
         </div>
 
@@ -728,6 +739,14 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </span>
             </div>
           </div>
+          <button
+            type="button"
+            onClick={() => setShowMonthDetail(reportMonth)}
+            className="w-full py-1.5 px-2.5 rounded-lg bg-zinc-50 hover:bg-zinc-100 border border-zinc-200 text-[11px] font-semibold text-zinc-700 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
+          >
+            <Eye className="w-3.5 h-3.5 text-[#DC2626]" />
+            Ver detalle de {monthlyReport.mesLabelUpper}
+          </button>
         </div>
 
         {/* 2. TOTAL FINANCIADO EN LA CALLE */}
@@ -1108,6 +1127,187 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           )}
         </div>
       </div>
+
+      {/* Modal Detalle: Qué cuotas suman en el mes */}
+      {showMonthDetail && (() => {
+        const cobradasMes: Array<{
+          op: ClientOperation;
+          cuotaNumero: number;
+          totalCuotas: number;
+          monto: number;
+          fechaVto: string;
+          fechaPago: string;
+        }> = [];
+        const pendientesMes: Array<{
+          op: ClientOperation;
+          cuotaNumero: number;
+          totalCuotas: number;
+          monto: number;
+          fechaVto: string;
+        }> = [];
+
+        for (const op of operations) {
+          for (const c of op.cuotas) {
+            if (
+              (c.estado === 'abonada' || c.estado === 'adelantada') &&
+              c.fechaPagoReal?.startsWith(showMonthDetail)
+            ) {
+              cobradasMes.push({
+                op,
+                cuotaNumero: c.numero,
+                totalCuotas: op.cuotas.length,
+                monto: c.monto,
+                fechaVto: c.fechaVencimiento,
+                fechaPago: c.fechaPagoReal,
+              });
+            }
+            if (c.estado === 'pendiente' && c.fechaVencimiento.startsWith(showMonthDetail)) {
+              pendientesMes.push({
+                op,
+                cuotaNumero: c.numero,
+                totalCuotas: op.cuotas.length,
+                monto: c.monto,
+                fechaVto: c.fechaVencimiento,
+              });
+            }
+          }
+        }
+
+        const totalCobradoModal = cobradasMes.reduce((acc, x) => acc + x.monto, 0);
+        const totalPendienteModal = pendientesMes.reduce((acc, x) => acc + x.monto, 0);
+
+        return (
+          <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
+            <div className="w-full max-w-3xl bg-white border border-zinc-200 rounded-2xl shadow-2xl overflow-hidden my-6">
+              <div className="px-6 py-4 border-b border-zinc-200 flex items-center justify-between">
+                <div>
+                  <h3 className="text-base font-bold text-zinc-900">
+                    Detalle exacto del mes ({showMonthDetail})
+                  </h3>
+                  <p className="text-xs text-zinc-500">
+                    Si ves una cuota vieja sumada aquí, tocá &ldquo;Ir a corregir&rdquo; y cambiá su Fecha de Pago Real
+                  </p>
+                </div>
+                <button
+                  onClick={() => setShowMonthDetail(null)}
+                  className="p-1.5 rounded-lg text-zinc-400 hover:text-zinc-900 hover:bg-zinc-100 cursor-pointer"
+                >
+                  <X className="w-5 h-5" />
+                </button>
+              </div>
+
+              <div className="p-6 space-y-6 max-h-[78vh] overflow-y-auto">
+                {/* Ya Cobradas */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-700">
+                      Cuotas imputadas como COBRADAS en {showMonthDetail} ({cobradasMes.length})
+                    </h4>
+                    <span className="text-sm font-extrabold text-emerald-700">
+                      {formatARS(totalCobradoModal)}
+                    </span>
+                  </div>
+                  {cobradasMes.length === 0 ? (
+                    <p className="text-xs text-zinc-500 py-3">
+                      No hay cuotas cobradas con fecha de pago en este mes.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-zinc-100 border border-zinc-200 rounded-xl overflow-hidden">
+                      {cobradasMes.map((item, idx) => (
+                        <div
+                          key={`${item.op.id}-${item.cuotaNumero}-${idx}`}
+                          className="p-3 bg-white hover:bg-zinc-50 flex flex-wrap items-center justify-between gap-2 text-xs"
+                        >
+                          <div>
+                            <div className="font-bold text-zinc-900">
+                              {item.op.clienteNombre} — Cuota {item.cuotaNumero}/
+                              {item.totalCuotas}
+                            </div>
+                            <div className="text-[11px] text-zinc-500">
+                              {item.op.vehiculoNombre} • Vto:{' '}
+                              {formatDateAR(item.fechaVto)} •{' '}
+                              <strong className="text-emerald-700">
+                                Pagó el: {formatDateAR(item.fechaPago)}
+                              </strong>
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2.5">
+                            <span className="font-bold text-zinc-900">
+                              {formatARS(item.monto)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowMonthDetail(null);
+                                onSelectOperation(item.op.id);
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-[#DC2626] text-zinc-800 hover:text-white text-[11px] font-medium cursor-pointer transition-colors"
+                            >
+                              Ir a corregir
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+
+                {/* Pendientes */}
+                <div className="space-y-2.5">
+                  <div className="flex items-center justify-between">
+                    <h4 className="text-xs font-bold uppercase tracking-wider text-amber-700">
+                      Cuotas PENDIENTES que vencen en {showMonthDetail} ({pendientesMes.length})
+                    </h4>
+                    <span className="text-sm font-extrabold text-amber-600">
+                      {formatARS(totalPendienteModal)}
+                    </span>
+                  </div>
+                  {pendientesMes.length === 0 ? (
+                    <p className="text-xs text-zinc-500 py-3">
+                      No hay cuotas pendientes que venzan en este mes.
+                    </p>
+                  ) : (
+                    <div className="divide-y divide-zinc-100 border border-zinc-200 rounded-xl overflow-hidden">
+                      {pendientesMes.map((item, idx) => (
+                        <div
+                          key={`${item.op.id}-p-${item.cuotaNumero}-${idx}`}
+                          className="p-3 bg-white hover:bg-zinc-50 flex flex-wrap items-center justify-between gap-2 text-xs"
+                        >
+                          <div>
+                            <div className="font-bold text-zinc-900">
+                              {item.op.clienteNombre} — Cuota {item.cuotaNumero}/
+                              {item.totalCuotas}
+                            </div>
+                            <div className="text-[11px] text-zinc-500">
+                              {item.op.vehiculoNombre} • Vence:{' '}
+                              {formatDateAR(item.fechaVto)}
+                            </div>
+                          </div>
+                          <div className="flex items-center gap-2.5">
+                            <span className="font-bold text-amber-700">
+                              {formatARS(item.monto)}
+                            </span>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                setShowMonthDetail(null);
+                                onSelectOperation(item.op.id);
+                              }}
+                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-medium cursor-pointer transition-colors"
+                            >
+                              Ir a cobrar
+                            </button>
+                          </div>
+                        </div>
+                      ))}
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          </div>
+        );
+      })()}
     </div>
   );
 };

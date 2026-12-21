@@ -104,7 +104,9 @@ export const EditOperationModal: React.FC<EditOperationModalProps> = ({
 
   const updateCuota = (
     idx: number,
-    patch: Partial<Pick<Installment, 'monto' | 'fechaVencimiento' | 'estado'>>
+    patch: Partial<
+      Pick<Installment, 'monto' | 'fechaVencimiento' | 'estado' | 'fechaPagoReal'>
+    >
   ) => {
     setCuotas((prev) =>
       prev.map((c, i) => {
@@ -478,49 +480,78 @@ export const EditOperationModal: React.FC<EditOperationModalProps> = ({
               {cuotas.map((c, idx) => (
                 <div
                   key={idx}
-                  className="grid grid-cols-12 items-center gap-2 bg-zinc-50 border border-zinc-200 rounded-xl p-2"
+                  className="bg-zinc-50 border border-zinc-200 rounded-xl p-2.5 space-y-2"
                 >
-                  <span className="col-span-2 sm:col-span-1 text-xs font-bold text-zinc-600 pl-1">
-                    #{idx + 1}
-                  </span>
-                  <input
-                    type="number"
-                    min={0}
-                    value={c.monto}
-                    onChange={(e) =>
-                      updateCuota(idx, { monto: Number(e.target.value) || 0 })
-                    }
-                    className="col-span-5 sm:col-span-4 bg-white border border-zinc-200 rounded-lg px-2.5 py-1.5 text-xs text-zinc-900"
-                  />
-                  <input
-                    type="date"
-                    value={c.fechaVencimiento}
-                    onChange={(e) =>
-                      updateCuota(idx, { fechaVencimiento: e.target.value })
-                    }
-                    className="col-span-5 sm:col-span-3 bg-white border border-zinc-200 rounded-lg px-2 py-1.5 text-xs text-zinc-900"
-                  />
-                  <select
-                    value={c.estado}
-                    onChange={(e) =>
-                      updateCuota(idx, {
-                        estado: e.target.value as InstallmentStatus,
-                      })
-                    }
-                    className="col-span-10 sm:col-span-3 bg-white border border-zinc-200 rounded-lg px-2 py-1.5 text-xs text-zinc-900"
-                  >
-                    <option value="pendiente">Pendiente</option>
-                    <option value="abonada">Abonada</option>
-                    <option value="adelantada">Adelantada</option>
-                  </select>
-                  <button
-                    type="button"
-                    onClick={() => removeCuota(idx)}
-                    className="col-span-2 sm:col-span-1 p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 flex items-center justify-center cursor-pointer"
-                    title="Eliminar cuota"
-                  >
-                    <Trash2 className="w-3.5 h-3.5" />
-                  </button>
+                  <div className="grid grid-cols-12 items-center gap-2">
+                    <span className="col-span-2 sm:col-span-1 text-xs font-bold text-zinc-600 pl-1">
+                      #{idx + 1}
+                    </span>
+                    <input
+                      type="number"
+                      min={0}
+                      value={c.monto}
+                      onChange={(e) =>
+                        updateCuota(idx, { monto: Number(e.target.value) || 0 })
+                      }
+                      className="col-span-5 sm:col-span-4 bg-white border border-zinc-200 rounded-lg px-2.5 py-1.5 text-xs text-zinc-900"
+                    />
+                    <input
+                      type="date"
+                      value={c.fechaVencimiento}
+                      onChange={(e) =>
+                        updateCuota(idx, { fechaVencimiento: e.target.value })
+                      }
+                      title="Fecha de vencimiento"
+                      className="col-span-5 sm:col-span-3 bg-white border border-zinc-200 rounded-lg px-2 py-1.5 text-xs text-zinc-900"
+                    />
+                    <select
+                      value={c.estado}
+                      onChange={(e) =>
+                        updateCuota(idx, {
+                          estado: e.target.value as InstallmentStatus,
+                        })
+                      }
+                      className="col-span-10 sm:col-span-3 bg-white border border-zinc-200 rounded-lg px-2 py-1.5 text-xs text-zinc-900"
+                    >
+                      <option value="pendiente">Pendiente</option>
+                      <option value="abonada">Abonada</option>
+                      <option value="adelantada">Adelantada</option>
+                    </select>
+                    <button
+                      type="button"
+                      onClick={() => removeCuota(idx)}
+                      className="col-span-2 sm:col-span-1 p-1.5 rounded-lg text-rose-600 hover:bg-rose-50 flex items-center justify-center cursor-pointer"
+                      title="Eliminar cuota"
+                    >
+                      <Trash2 className="w-3.5 h-3.5" />
+                    </button>
+                  </div>
+                  {(c.estado === 'abonada' || c.estado === 'adelantada') && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 pl-2 sm:pl-8 text-[11px]">
+                      <span className="text-zinc-500">
+                        Fecha real de cobro (define en qué mes suma):
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <input
+                          type="date"
+                          value={c.fechaPagoReal || getTodayISO()}
+                          onChange={(e) =>
+                            updateCuota(idx, { fechaPagoReal: e.target.value })
+                          }
+                          className="bg-white border border-emerald-300 rounded-lg px-2 py-1 text-[11px] text-zinc-900"
+                        />
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updateCuota(idx, { fechaPagoReal: c.fechaVencimiento })
+                          }
+                          className="text-[10px] font-semibold text-[#DC2626] hover:underline cursor-pointer"
+                        >
+                          Usar vto
+                        </button>
+                      </div>
+                    </div>
+                  )}
                 </div>
               ))}
             </div>
