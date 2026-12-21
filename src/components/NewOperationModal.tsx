@@ -1,12 +1,14 @@
 import React, { useState, useMemo } from 'react';
-import { X, Plus, Trash2, Calendar, Layers, Repeat, TrendingUp } from 'lucide-react';
+import { X, Plus, Trash2, Calendar, Layers, Repeat, TrendingUp, Handshake } from 'lucide-react';
 import {
   ClientOperation,
+  ConsignmentProfitMode,
   Installment,
   PaymentMethod,
   Vehicle,
 } from '../types';
 import { addMonthsISO, formatARS, getTodayISO } from '../utils/formatters';
+import { isVehicleConsignacion } from '../utils/finance';
 
 export interface PrefillSaleData {
   vehicle?: Vehicle | null;
@@ -42,6 +44,11 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
     initialVeh?.id || 'manual'
   );
   const [manualVehicleName, setManualVehicleName] = useState('');
+  const [esConsignacion, setEsConsignacion] = useState<boolean>(
+    isVehicleConsignacion(initialVeh)
+  );
+  const [modoConsignacion, setModoConsignacion] =
+    useState<ConsignmentProfitMode>('proporcional');
   const [costoTotal, setCostoTotal] = useState<string>(
     initialVeh ? String(initialVeh.costo) : '0'
   );
@@ -112,11 +119,14 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
     if (v) {
       setPrecioTotal(String(v.precioContado));
       setCostoTotal(String(v.costo));
+      setEsConsignacion(isVehicleConsignacion(v));
       if (v.estado === 'senado' && v.reserva) {
         setClienteNombre(v.reserva.interesado);
         setClienteTelefono(v.reserva.telefono || '');
         setEntregaEfectivo(String(v.reserva.montoSena));
       }
+    } else {
+      setEsConsignacion(false);
     }
   };
 
@@ -155,6 +165,11 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
     planMode === 'iguales' ? generatedEqualCuotas : customCuotas;
 
   const sumaCuotas = activeCuotas.reduce((acc, c) => acc + c.monto, 0);
+  const totalOperacionFinal = entregaTotalNum + sumaCuotas;
+  const gananciaConsignacionCalculada = Math.max(
+    0,
+    totalOperacionFinal - costoTotalNum
+  );
   const faltaRecuperarCapital = Math.max(0, costoTotalNum - entregaTotalNum);
 
   const switchToCustomFromEqual = () => {
@@ -263,6 +278,13 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
         vehiculoPrecioContado: selectedVehicle
           ? selectedVehicle.precioContado
           : precioTotalNum,
+        esConsignacion,
+        ...(esConsignacion
+          ? {
+              modoConsignacion,
+              gananciaConsignacion: gananciaConsignacionCalculada,
+            }
+          : {}),
         fechaVenta,
         precioTotal: entregaTotalNum + sumaCuotas,
         entregaInicial: entregaTotalNum,
@@ -335,7 +357,9 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
               </div>
               <div>
                 <label className="block text-[11px] text-zinc-600 mb-1">
-                  Costo Total (Compra + Gastos $)
+                  {esConsignacion
+                    ? 'Monto a rendir al dueño ($)'
+                    : 'Costo Total (Compra + Gastos $)'}
                 </label>
                 <input
                   type="number"
@@ -354,6 +378,82 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
                     onChange={(e) => setManualVehicleName(e.target.value)}
                     className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3.5 py-2.5 text-xs text-zinc-900"
                   />
+                </div>
+              )}
+            </div>
+
+            {/* Consignación Toggle */}
+            <div
+              className={`rounded-xl border p-3.5 space-y-2.5 ${
+                esConsignacion
+                  ? 'bg-purple-50/80 border-purple-200'
+                  : 'bg-zinc-50 border-zinc-200'
+              }`}
+            >
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <span className="flex items-center gap-2 text-xs font-semibold text-zinc-800">
+                  <Handshake className="w-4 h-4 text-purple-600" />
+                  Operación en Consignación (unidad de tercero — solo suma tu ganancia)
+                </span>
+                <input
+                  type="checkbox"
+                  checked={esConsignacion}
+                  onChange={(e) => setEsConsignacion(e.target.checked)}
+                  className="accent-purple-600 w-4 h-4"
+                />
+              </label>
+
+              {esConsignacion && (
+                <div className="space-y-2.5 pt-2 border-t border-purple-200">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-medium text-purple-900 mb-1">
+                        Tu Ganancia en esta Consignación ($)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={gananciaConsignacionCalculada}
+                        onChange={(e) => {
+                          const g = Math.max(0, Number(e.target.value) || 0);
+                          const nuevoMontoDueno = Math.max(
+                            0,
+                            totalOperacionFinal - g
+                          );
+                          setCostoTotal(String(nuevoMontoDueno));
+                        }}
+                        className="w-full bg-white border border-purple-300 rounded-lg px-3 py-1.5 text-xs font-bold text-emerald-700"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-purple-900 mb-1">
+                        Cómo computar tu ganancia en las cuotas
+                      </label>
+                      <select
+                        value={modoConsignacion}
+                        onChange={(e) =>
+                          setModoConsignacion(
+                            e.target.value as ConsignmentProfitMode
+                          )
+                        }
+                        className="w-full bg-white border border-purple-300 rounded-lg px-3 py-1.5 text-xs text-zinc-900"
+                      >
+                        <option value="proporcional">
+                          Proporcional en cada cuota (Recomendado)
+                        </option>
+                        <option value="primero_dueno">
+                          Primero rendir al dueño, luego tu ganancia
+                        </option>
+                      </select>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-purple-900/90 leading-relaxed">
+                    El monto a rendir al propietario (<strong>{formatARS(costoTotalNum)}</strong>) NO suma a tu capital invertido ni a tus cobros propios. Solo tu ganancia (
+                    <strong className="text-emerald-700">
+                      {formatARS(gananciaConsignacionCalculada)}
+                    </strong>
+                    ) computará en el Tablero.
+                  </p>
                 </div>
               )}
             </div>
@@ -781,9 +881,18 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
               <div className="pt-2.5 border-t border-zinc-200 flex items-center justify-between text-xs">
                 <span className="flex items-center gap-1.5 text-zinc-600">
                   <TrendingUp className="w-3.5 h-3.5 text-blue-600" />
-                  Capital a recuperar tras entrega inicial:
+                  {esConsignacion
+                    ? 'A rendir al propietario tras entrega inicial:'
+                    : 'Capital a recuperar tras entrega inicial:'}
                 </span>
-                {faltaRecuperarCapital === 0 ? (
+                {esConsignacion ? (
+                  <span className="font-bold text-purple-700">
+                    Falta rendir {formatARS(faltaRecuperarCapital)} • Tu ganancia:{' '}
+                    <span className="text-emerald-600">
+                      {formatARS(gananciaConsignacionCalculada)}
+                    </span>
+                  </span>
+                ) : faltaRecuperarCapital === 0 ? (
                   <span className="font-bold text-emerald-600">
                     100% Recuperado (todas las cuotas son Ganancia Neta)
                   </span>

@@ -36,9 +36,13 @@ export const EditInstallmentModal: React.FC<EditInstallmentModalProps> = ({
     installment.fechaVencimiento
   );
   const [estado, setEstado] = useState<InstallmentStatus>(installment.estado);
-  const [fechaPagoReal, setFechaPagoReal] = useState<string>(
-    installment.fechaPagoReal || getTodayISO()
-  );
+  const [fechaPagoReal, setFechaPagoReal] = useState<string>(() => {
+    if (installment.fechaPagoReal) return installment.fechaPagoReal;
+    const todayISO = getTodayISO();
+    const isPastMonth =
+      installment.fechaVencimiento.slice(0, 7) < todayISO.slice(0, 7);
+    return isPastMonth ? installment.fechaVencimiento : todayISO;
+  });
   const [metodoPago, setMetodoPago] = useState<PaymentMethod>(
     installment.metodoPago || 'Transferencia'
   );
@@ -172,21 +176,36 @@ export const EditInstallmentModal: React.FC<EditInstallmentModalProps> = ({
             <div className="space-y-3 bg-emerald-50/70 border border-emerald-200 rounded-xl p-3">
               <div className="grid grid-cols-2 gap-3">
                 <div>
-                  <div className="flex items-center justify-between mb-1">
+                  <div className="flex items-center justify-between gap-1 mb-1">
                     <label className="block text-[11px] font-medium text-emerald-900">
                       Fecha de pago
                     </label>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setFechaPagoReal(fechaVencimiento);
-                        setEstadoPago('En fecha');
-                      }}
-                      className="text-[10px] font-semibold text-[#DC2626] hover:underline cursor-pointer"
-                      title="Usar fecha de vencimiento (pago histórico)"
-                    >
-                      Usar vto (histórico)
-                    </button>
+                    <div className="flex items-center gap-2">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setFechaPagoReal(fechaVencimiento);
+                          setEstadoPago('En fecha');
+                        }}
+                        className="text-[10px] font-semibold text-[#DC2626] hover:underline cursor-pointer"
+                        title="Usar fecha de vencimiento (pago histórico)"
+                      >
+                        Usar vto
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const today = getTodayISO();
+                          setFechaPagoReal(today);
+                          if (today < fechaVencimiento) setEstadoPago('Adelantada');
+                          else if (today > fechaVencimiento) setEstadoPago('Atrasada');
+                          else setEstadoPago('En fecha');
+                        }}
+                        className="text-[10px] font-semibold text-zinc-600 hover:underline cursor-pointer"
+                      >
+                        Hoy
+                      </button>
+                    </div>
                   </div>
                   <input
                     type="date"
@@ -219,6 +238,14 @@ export const EditInstallmentModal: React.FC<EditInstallmentModalProps> = ({
                   </select>
                 </div>
               </div>
+
+              {fechaPagoReal &&
+                fechaVencimiento &&
+                fechaPagoReal.slice(0, 7) !== fechaVencimiento.slice(0, 7) && (
+                  <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">
+                    Nota: esta cuota vence en <strong>{fechaVencimiento.slice(0, 7)}</strong>, pero al tener fecha de pago en <strong>{fechaPagoReal.slice(0, 7)}</strong> sumará en la caja de <strong>{fechaPagoReal.slice(0, 7)}</strong>.
+                  </p>
+                )}
 
               <div className="grid grid-cols-3 gap-2">
                 <div>

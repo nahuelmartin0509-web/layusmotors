@@ -1,16 +1,25 @@
 import React, { useState } from 'react';
-import { X, Plus, Trash2, Save, Repeat } from 'lucide-react';
-import { ClientOperation, Installment, InstallmentStatus } from '../types';
+import { X, Plus, Trash2, Save, Repeat, Handshake } from 'lucide-react';
+import {
+  ClientOperation,
+  ConsignmentProfitMode,
+  Installment,
+  InstallmentStatus,
+  Vehicle,
+} from '../types';
 import { addMonthsISO, formatARS, getTodayISO } from '../utils/formatters';
+import { isOperationConsignacion } from '../utils/finance';
 
 interface EditOperationModalProps {
   operation: ClientOperation;
+  vehicles?: Vehicle[];
   onClose: () => void;
   onSave: (updatedOperation: ClientOperation) => Promise<void>;
 }
 
 export const EditOperationModal: React.FC<EditOperationModalProps> = ({
   operation,
+  vehicles = [],
   onClose,
   onSave,
 }) => {
@@ -26,6 +35,13 @@ export const EditOperationModal: React.FC<EditOperationModalProps> = ({
 
   const [vehiculoNombre, setVehiculoNombre] = useState(operation.vehiculoNombre);
   const [fechaVenta, setFechaVenta] = useState(operation.fechaVenta);
+  const [esConsignacion, setEsConsignacion] = useState<boolean>(
+    isOperationConsignacion(operation, vehicles)
+  );
+  const [modoConsignacion, setModoConsignacion] =
+    useState<ConsignmentProfitMode>(
+      operation.modoConsignacion || 'proporcional'
+    );
   const [vehiculoCosto, setVehiculoCosto] = useState<string>(
     String(operation.vehiculoCosto || 0)
   );
@@ -85,6 +101,11 @@ export const EditOperationModal: React.FC<EditOperationModalProps> = ({
   const entregaTotal = efectivoNum + permutaNum;
   const sumaCuotas = cuotas.reduce((acc, c) => acc + (Number(c.monto) || 0), 0);
   const precioTotalCalculado = entregaTotal + sumaCuotas;
+  const costoNum = Math.max(0, Number(vehiculoCosto) || 0);
+  const gananciaConsignacionCalculada = Math.max(
+    0,
+    precioTotalCalculado - costoNum
+  );
 
   const addCuota = () => {
     const last = cuotas[cuotas.length - 1];
@@ -119,7 +140,10 @@ export const EditOperationModal: React.FC<EditOperationModalProps> = ({
           (patch.estado === 'abonada' || patch.estado === 'adelantada') &&
           !next.fechaPagoReal
         ) {
-          next.fechaPagoReal = getTodayISO();
+          const todayISO = getTodayISO();
+          const isPastMonth =
+            next.fechaVencimiento.slice(0, 7) < todayISO.slice(0, 7);
+          next.fechaPagoReal = isPastMonth ? next.fechaVencimiento : todayISO;
           next.metodoPago = next.metodoPago || 'Transferencia';
         }
         return next;
@@ -183,7 +207,17 @@ export const EditOperationModal: React.FC<EditOperationModalProps> = ({
         clienteDomicilio: clienteDomicilio.trim(),
         observacionesLegales: observacionesLegales.trim(),
         vehiculoNombre: vehiculoNombre.trim().toUpperCase(),
-        vehiculoCosto: Math.max(0, Number(vehiculoCosto) || 0),
+        vehiculoCosto: costoNum,
+        esConsignacion,
+        ...(esConsignacion
+          ? {
+              modoConsignacion,
+              gananciaConsignacion: gananciaConsignacionCalculada,
+            }
+          : {
+              modoConsignacion: undefined,
+              gananciaConsignacion: undefined,
+            }),
         fechaVenta,
         entregaEfectivo: efectivoNum,
         entregaInicial: entregaTotal,
@@ -319,7 +353,9 @@ export const EditOperationModal: React.FC<EditOperationModalProps> = ({
               </div>
               <div>
                 <label className="block text-[11px] text-zinc-600 mb-1">
-                  Costo Total del Vehículo ($)
+                  {esConsignacion
+                    ? 'Monto a rendir al dueño ($)'
+                    : 'Costo Total del Vehículo ($)'}
                 </label>
                 <input
                   type="number"
@@ -341,6 +377,80 @@ export const EditOperationModal: React.FC<EditOperationModalProps> = ({
                   className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3.5 py-2 text-xs font-semibold text-zinc-900"
                 />
               </div>
+            </div>
+
+            {/* Consignación Toggle */}
+            <div
+              className={`rounded-xl border p-3.5 space-y-2.5 ${
+                esConsignacion
+                  ? 'bg-purple-50/80 border-purple-200'
+                  : 'bg-zinc-50 border-zinc-200'
+              }`}
+            >
+              <label className="flex items-center justify-between gap-2 cursor-pointer">
+                <span className="flex items-center gap-2 text-xs font-semibold text-zinc-800">
+                  <Handshake className="w-4 h-4 text-purple-600" />
+                  Operación en Consignación (unidad de tercero — solo suma tu ganancia)
+                </span>
+                <input
+                  type="checkbox"
+                  checked={esConsignacion}
+                  onChange={(e) => setEsConsignacion(e.target.checked)}
+                  className="accent-purple-600 w-4 h-4"
+                />
+              </label>
+
+              {esConsignacion && (
+                <div className="space-y-2.5 pt-2 border-t border-purple-200">
+                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div>
+                      <label className="block text-[11px] font-medium text-purple-900 mb-1">
+                        Tu Ganancia en esta Consignación ($)
+                      </label>
+                      <input
+                        type="number"
+                        min={0}
+                        value={gananciaConsignacionCalculada}
+                        onChange={(e) => {
+                          const g = Math.max(0, Number(e.target.value) || 0);
+                          setVehiculoCosto(
+                            String(Math.max(0, precioTotalCalculado - g))
+                          );
+                        }}
+                        className="w-full bg-white border border-purple-300 rounded-lg px-3 py-1.5 text-xs font-bold text-emerald-700"
+                      />
+                    </div>
+                    <div>
+                      <label className="block text-[11px] font-medium text-purple-900 mb-1">
+                        Cómo computar tu ganancia en las cuotas
+                      </label>
+                      <select
+                        value={modoConsignacion}
+                        onChange={(e) =>
+                          setModoConsignacion(
+                            e.target.value as ConsignmentProfitMode
+                          )
+                        }
+                        className="w-full bg-white border border-purple-300 rounded-lg px-3 py-1.5 text-xs text-zinc-900"
+                      >
+                        <option value="proporcional">
+                          Proporcional en cada cuota (Recomendado)
+                        </option>
+                        <option value="primero_dueno">
+                          Primero rendir al dueño, luego tu ganancia
+                        </option>
+                      </select>
+                    </div>
+                  </div>
+                  <p className="text-[11px] text-purple-900/90 leading-relaxed">
+                    A rendir al dueño: <strong>{formatARS(costoNum)}</strong> (no suma a tu inversión ni recuperación). Solo tu ganancia (
+                    <strong className="text-emerald-700">
+                      {formatARS(gananciaConsignacionCalculada)}
+                    </strong>
+                    ) computa en el Tablero Financiero.
+                  </p>
+                </div>
+              )}
             </div>
 
             <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 space-y-3">

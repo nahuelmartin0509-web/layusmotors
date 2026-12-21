@@ -105,9 +105,9 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
     () =>
       operations.map((op) => ({
         op,
-        summary: getOperationSummary(op),
+        summary: getOperationSummary(op, undefined, vehicles),
       })),
-    [operations]
+    [operations, vehicles]
   );
 
   const counts = {
@@ -298,9 +298,16 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 >
                   <div className="flex items-start justify-between gap-2 mb-2">
                     <div>
-                      <h3 className="text-sm font-bold text-zinc-900">
-                        {op.clienteNombre}
-                      </h3>
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <h3 className="text-sm font-bold text-zinc-900">
+                          {op.clienteNombre}
+                        </h3>
+                        {summary.esConsignacion && (
+                          <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-purple-50 text-purple-700 border border-purple-200">
+                            Consignación
+                          </span>
+                        )}
+                      </div>
                       <p className="text-[11px] text-zinc-500">
                         DNI {op.clienteDni} • {op.vehiculoNombre}
                       </p>
@@ -371,6 +378,11 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                         {selectedItem.op.clienteNombre}
                       </h2>
                       {getGroupBadge(selectedItem.summary.grupoEstado)}
+                      {selectedItem.summary.esConsignacion && (
+                        <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-[11px] font-semibold bg-purple-50 text-purple-700 border border-purple-200">
+                          Consignación (solo suma tu ganancia)
+                        </span>
+                      )}
                     </div>
                     <p className="text-xs text-zinc-500 mt-1">
                       DNI {selectedItem.op.clienteDni} • Venta:{' '}
@@ -521,26 +533,53 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                 <div className="grid grid-cols-3 gap-2.5 rounded-xl bg-zinc-50 border border-zinc-200 p-3 text-center text-xs">
                   <div>
                     <span className="block text-[10px] text-zinc-500 uppercase font-medium">
-                      Inversión Total
+                      {selectedItem.summary.esConsignacion
+                        ? 'A Rendir al Dueño'
+                        : 'Inversión Total'}
                     </span>
                     <span className="font-bold text-zinc-900 mt-0.5 block">
                       {formatARS(selectedItem.summary.costoTotal)}
                     </span>
+                    {selectedItem.summary.esConsignacion && (
+                      <span className="text-[10px] text-purple-700 block">
+                        Capital propio: $ 0
+                      </span>
+                    )}
                   </div>
                   <div>
-                    <span className="block text-[10px] text-blue-700 uppercase font-medium">
-                      Recuperado
+                    <span
+                      className={`block text-[10px] uppercase font-medium ${
+                        selectedItem.summary.esConsignacion
+                          ? 'text-purple-700'
+                          : 'text-blue-700'
+                      }`}
+                    >
+                      {selectedItem.summary.esConsignacion
+                        ? 'Rendido al Dueño'
+                        : 'Recuperado'}
                     </span>
-                    <span className="font-bold text-blue-700 mt-0.5 block">
-                      {formatARS(selectedItem.summary.capitalRecuperadoReal)} (
-                      {selectedItem.summary.porcentajeRecuperado}%)
+                    <span
+                      className={`font-bold mt-0.5 block ${
+                        selectedItem.summary.esConsignacion
+                          ? 'text-purple-700'
+                          : 'text-blue-700'
+                      }`}
+                    >
+                      {formatARS(
+                        selectedItem.summary.esConsignacion
+                          ? selectedItem.summary.montoRendidoReal
+                          : selectedItem.summary.capitalRecuperadoReal
+                      )}{' '}
+                      ({selectedItem.summary.porcentajeRecuperado}%)
                     </span>
                   </div>
                   <div>
                     <span className="block text-[10px] text-emerald-700 uppercase font-medium">
-                      {selectedItem.summary.costoTotal === 0
-                        ? 'Ganancia (100%)'
-                        : `Ganancia (ROI ${selectedItem.summary.roiPorcentaje}%)`}
+                      {selectedItem.summary.esConsignacion
+                        ? 'Tu Ganancia (Consig.)'
+                        : selectedItem.summary.costoTotal === 0
+                          ? 'Ganancia (100%)'
+                          : `Ganancia (ROI ${selectedItem.summary.roiPorcentaje}%)`}
                     </span>
                     <span className="font-extrabold text-emerald-600 mt-0.5 block">
                       {formatARS(selectedItem.summary.gananciaRealCobrada)} /{' '}
@@ -582,11 +621,13 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   );
                 })()}
 
-                {/* Capital Recovery Progress Bar & Editable Cost */}
+                {/* Capital Recovery / Consignment Progress Bar & Editable Cost */}
                 <div className="rounded-xl bg-zinc-50 border border-zinc-200 p-3.5 space-y-2">
                   <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
                     <span className="font-semibold text-zinc-800">
-                      Recuperación de Capital (Costo Total:{' '}
+                      {selectedItem.summary.esConsignacion
+                        ? 'Rendición al Dueño (Consignación — Monto a rendir: '
+                        : 'Recuperación de Capital (Costo Total: '}
                       {editingCost === null ? (
                         <>
                           {formatARS(selectedItem.summary.costoTotal)}{' '}
@@ -596,7 +637,9 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                             }
                             className="ml-1 text-[11px] text-[#DC2626] font-medium hover:underline cursor-pointer"
                           >
-                            Editar costo
+                            {selectedItem.summary.esConsignacion
+                              ? 'Editar monto'
+                              : 'Editar costo'}
                           </button>
                         </>
                       ) : (
@@ -634,7 +677,9 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                       className={`font-bold ${
                         selectedItem.summary.capital100Recuperado
                           ? 'text-emerald-600'
-                          : 'text-blue-700'
+                          : selectedItem.summary.esConsignacion
+                            ? 'text-purple-700'
+                            : 'text-blue-700'
                       }`}
                     >
                       {selectedItem.summary.porcentajeRecuperado}%
@@ -646,7 +691,9 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                       className={`h-full rounded-full transition-all duration-500 ${
                         selectedItem.summary.capital100Recuperado
                           ? 'bg-emerald-500'
-                          : 'bg-blue-600'
+                          : selectedItem.summary.esConsignacion
+                            ? 'bg-purple-600'
+                            : 'bg-blue-600'
                       }`}
                       style={{
                         width: `${selectedItem.summary.porcentajeRecuperado}%`,
@@ -655,7 +702,30 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                   </div>
 
                   <p className="text-[11px] text-zinc-600">
-                    {selectedItem.summary.costoTotal === 0 ? (
+                    {selectedItem.summary.esConsignacion ? (
+                      selectedItem.summary.capital100Recuperado ? (
+                        <span className="font-semibold text-emerald-700">
+                          Monto al propietario 100% cubierto ({formatARS(selectedItem.summary.montoRendidoReal)} /{' '}
+                          {formatARS(selectedItem.summary.costoTotal)}). El excedente pendiente es 100% tu Ganancia Neta.
+                        </span>
+                      ) : (
+                        <>
+                          Rendido al dueño:{' '}
+                          <strong className="text-purple-700">
+                            {formatARS(selectedItem.summary.montoRendidoReal)}
+                          </strong>{' '}
+                          / {formatARS(selectedItem.summary.costoTotal)} — Faltan rendir{' '}
+                          <strong className="text-purple-700">
+                            {formatARS(selectedItem.summary.montoFaltanteRendir)}
+                          </strong>
+                          . En el Tablero solo suma tu ganancia (
+                          <strong className="text-emerald-700">
+                            {formatARS(selectedItem.summary.gananciaFinanciadaTotal)}
+                          </strong>
+                          ).
+                        </>
+                      )
+                    ) : selectedItem.summary.costoTotal === 0 ? (
                       <span className="font-semibold text-emerald-700">
                         Costo $0. Todo ingreso registrado es 100% Ganancia Neta.
                       </span>
@@ -752,21 +822,44 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
                                   <Clock className="w-3 h-3" /> Pendiente
                                 </span>
                               )}
-                              {breakdown?.tipo === 'recuperacion' && (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
-                                  🔵 Recuperación
-                                </span>
-                              )}
-                              {breakdown?.tipo === 'mixta' && (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
-                                  🟡 Punto de Equilibrio ({formatARS(breakdown.montoRecuperacion)} Recup. /{' '}
-                                  {formatARS(breakdown.montoGanancia)} Ganancia)
-                                </span>
-                              )}
-                              {breakdown?.tipo === 'ganancia' && (
-                                <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
-                                  🟢 Ganancia Neta
-                                </span>
+                              {breakdown?.esConsignacion ? (
+                                <>
+                                  {breakdown.tipo === 'recuperacion' && (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-purple-50 text-purple-700 border border-purple-200">
+                                      🟣 A rendir al dueño
+                                    </span>
+                                  )}
+                                  {breakdown.tipo === 'mixta' && (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-purple-50 text-purple-800 border border-purple-200">
+                                      🟣 Consig. ({formatARS(breakdown.montoARendir)} Dueño /{' '}
+                                      {formatARS(breakdown.montoGanancia)} Tu Ganancia)
+                                    </span>
+                                  )}
+                                  {breakdown.tipo === 'ganancia' && (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                      🟢 100% Tu Ganancia
+                                    </span>
+                                  )}
+                                </>
+                              ) : (
+                                <>
+                                  {breakdown?.tipo === 'recuperacion' && (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-blue-50 text-blue-700 border border-blue-200">
+                                      🔵 Recuperación
+                                    </span>
+                                  )}
+                                  {breakdown?.tipo === 'mixta' && (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-amber-50 text-amber-800 border border-amber-200">
+                                      🟡 Punto de Equilibrio ({formatARS(breakdown.montoRecuperacion)} Recup. /{' '}
+                                      {formatARS(breakdown.montoGanancia)} Ganancia)
+                                    </span>
+                                  )}
+                                  {breakdown?.tipo === 'ganancia' && (
+                                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-md text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                      🟢 Ganancia Neta
+                                    </span>
+                                  )}
+                                </>
                               )}
                             </div>
 
@@ -902,6 +995,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       {editingOperation && (
         <EditOperationModal
           operation={editingOperation}
+          vehicles={vehicles}
           onClose={() => setEditingOperation(null)}
           onSave={onUpdateOperation}
         />

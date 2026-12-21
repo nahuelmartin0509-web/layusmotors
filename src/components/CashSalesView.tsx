@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { CashSale, PaymentMethod, PaymentReceipt, Vehicle } from '../types';
 import { formatARS, formatDateAR } from '../utils/formatters';
+import { isCashSaleConsignacion } from '../utils/finance';
 import { NewCashSaleModal } from './NewCashSaleModal';
 import { ReceiptModal } from './ReceiptModal';
 
@@ -44,7 +45,12 @@ export const CashSalesView: React.FC<CashSalesViewProps> = ({
     );
   });
 
-  const totalInversion = sales.reduce((acc, s) => acc + (s.costoInversion || 0), 0);
+  const totalInversion = sales
+    .filter((s) => !isCashSaleConsignacion(s, vehicles))
+    .reduce((acc, s) => acc + (s.costoInversion || 0), 0);
+  const totalARendirConsignacion = sales
+    .filter((s) => isCashSaleConsignacion(s, vehicles))
+    .reduce((acc, s) => acc + (s.costoInversion || 0), 0);
   const totalVendido = sales.reduce((acc, s) => acc + (s.precioVenta || 0), 0);
   const totalGanancia = sales.reduce((acc, s) => acc + (s.gananciaNeta || 0), 0);
   const roiGlobal =
@@ -93,19 +99,24 @@ export const CashSalesView: React.FC<CashSalesViewProps> = ({
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
         <div className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-xs">
           <span className="text-xs font-medium text-zinc-500 block">
-            Inversión Total (Costo)
+            Inversión Total Propia (Costo)
           </span>
           <span className="text-2xl font-bold text-zinc-900 mt-1 block">
             {formatARS(totalInversion)}
           </span>
           <span className="text-[11px] text-zinc-500 mt-1 block">
-            En {sales.length} {sales.length === 1 ? 'venta' : 'ventas'} de contado
+            En {sales.length} {sales.length === 1 ? 'venta' : 'ventas'} de contado (excl. consignaciones)
           </span>
+          {totalARendirConsignacion > 0 && (
+            <span className="text-[10px] font-medium text-purple-700 mt-1 block">
+              + {formatARS(totalARendirConsignacion)} rendidos a dueños (consig.)
+            </span>
+          )}
         </div>
 
         <div className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-xs">
           <span className="text-xs font-medium text-blue-700 block">
-            Recuperado (100% en el acto)
+            Capital Propio Recuperado (100%)
           </span>
           <span className="text-2xl font-bold text-blue-700 mt-1 block">
             {formatARS(totalInversion)}
@@ -118,13 +129,15 @@ export const CashSalesView: React.FC<CashSalesViewProps> = ({
         <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-5 shadow-xs">
           <span className="text-xs font-semibold text-emerald-800 flex items-center gap-1.5">
             <TrendingUp className="w-4 h-4" />
-            Ganancia sobre la Inversión
+            Ganancia Total (Propia + Consig.)
           </span>
           <span className="text-2xl font-extrabold text-emerald-700 mt-1 block">
             {formatARS(totalGanancia)}
           </span>
           <span className="text-[11px] font-semibold text-emerald-700/90 mt-1 block">
-            Rentabilidad promedio: {roiGlobal}% ROI
+            {totalInversion > 0
+              ? `Rentabilidad sobre capital propio: ${roiGlobal}% ROI`
+              : '100% ganancia (sin capital propio)'}
           </span>
         </div>
       </div>
@@ -154,16 +167,25 @@ export const CashSalesView: React.FC<CashSalesViewProps> = ({
         </div>
       ) : (
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {filtered.map((sale) => (
+          {filtered.map((sale) => {
+            const esConsig = isCashSaleConsignacion(sale, vehicles);
+            return (
             <div
               key={sale.id}
               className="bg-white border border-zinc-200 rounded-2xl p-5 space-y-4 shadow-xs"
             >
               <div className="flex items-start justify-between gap-3">
                 <div>
-                  <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200 mb-1.5">
-                    <CheckCircle2 className="w-3 h-3" /> Contado 100% Abonado
-                  </span>
+                  <div className="flex flex-wrap items-center gap-1.5 mb-1.5">
+                    <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-[10px] font-semibold bg-emerald-50 text-emerald-700 border border-emerald-200">
+                      <CheckCircle2 className="w-3 h-3" /> Contado 100% Abonado
+                    </span>
+                    {esConsig && (
+                      <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold bg-purple-50 text-purple-700 border border-purple-200">
+                        Consignación
+                      </span>
+                    )}
+                  </div>
                   <h3 className="text-base font-bold text-zinc-900">
                     {sale.vehiculoNombre}
                   </h3>
@@ -185,21 +207,40 @@ export const CashSalesView: React.FC<CashSalesViewProps> = ({
               {/* Explicit Trio per Operation */}
               <div className="grid grid-cols-3 gap-2 rounded-xl bg-zinc-50 border border-zinc-200 p-3 text-center text-xs">
                 <div>
-                  <span className="block text-[10px] text-zinc-500">Inversión</span>
+                  <span className="block text-[10px] text-zinc-500">
+                    {esConsig ? 'Inversión Propia' : 'Inversión'}
+                  </span>
                   <span className="font-bold text-zinc-900">
-                    {formatARS(sale.costoInversion)}
+                    {esConsig ? formatARS(0) : formatARS(sale.costoInversion)}
                   </span>
                 </div>
                 <div>
-                  <span className="block text-[10px] text-blue-700">Recuperado</span>
-                  <span className="font-bold text-blue-700">
-                    {formatARS(sale.costoInversion)} (100%)
+                  <span
+                    className={`block text-[10px] ${
+                      esConsig ? 'text-purple-700' : 'text-blue-700'
+                    }`}
+                  >
+                    {esConsig ? 'Rendido al dueño' : 'Recuperado'}
+                  </span>
+                  <span
+                    className={`font-bold ${
+                      esConsig ? 'text-purple-700' : 'text-blue-700'
+                    }`}
+                  >
+                    {esConsig
+                      ? formatARS(sale.costoInversion)
+                      : `${formatARS(sale.costoInversion)} (100%)`}
                   </span>
                 </div>
                 <div>
-                  <span className="block text-[10px] text-emerald-700">Ganancia</span>
+                  <span className="block text-[10px] text-emerald-700">
+                    {esConsig ? 'Tu Ganancia' : 'Ganancia'}
+                  </span>
                   <span className="font-extrabold text-emerald-600">
-                    {formatARS(sale.gananciaNeta)} ({sale.roiPorcentaje}%)
+                    {formatARS(sale.gananciaNeta)}
+                    {!esConsig && sale.costoInversion > 0
+                      ? ` (${sale.roiPorcentaje}%)`
+                      : ''}
                   </span>
                 </div>
               </div>
@@ -243,7 +284,8 @@ export const CashSalesView: React.FC<CashSalesViewProps> = ({
                 </button>
               </div>
             </div>
-          ))}
+            );
+          })}
         </div>
       )}
 

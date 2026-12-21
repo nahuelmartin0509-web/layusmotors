@@ -1,11 +1,12 @@
 import React, { useState, useMemo } from 'react';
-import { X, Banknote, Repeat, TrendingUp } from 'lucide-react';
+import { X, Banknote, Repeat, TrendingUp, Handshake } from 'lucide-react';
 import {
   CashSale,
   CashSalePaymentMethod,
   Vehicle,
 } from '../types';
 import { formatARS, getTodayISO } from '../utils/formatters';
+import { isVehicleConsignacion } from '../utils/finance';
 
 interface NewCashSaleModalProps {
   vehicles: Vehicle[];
@@ -41,6 +42,9 @@ export const NewCashSaleModal: React.FC<NewCashSaleModalProps> = ({
     initialVeh?.id || 'manual'
   );
   const [manualNombre, setManualNombre] = useState('');
+  const [esConsignacion, setEsConsignacion] = useState<boolean>(
+    isVehicleConsignacion(initialVeh)
+  );
   const [costoInversion, setCostoInversion] = useState<string>(
     initialVeh ? String(initialVeh.costo) : ''
   );
@@ -73,10 +77,13 @@ export const NewCashSaleModal: React.FC<NewCashSaleModalProps> = ({
     if (v) {
       setCostoInversion(String(v.costo));
       setPrecioVenta(String(v.precioContado));
+      setEsConsignacion(isVehicleConsignacion(v));
       if (v.estado === 'senado' && v.reserva) {
         setClienteNombre(v.reserva.interesado);
         setClienteTelefono(v.reserva.telefono || '');
       }
+    } else {
+      setEsConsignacion(false);
     }
   };
 
@@ -84,7 +91,9 @@ export const NewCashSaleModal: React.FC<NewCashSaleModalProps> = ({
   const precioNum = Math.max(0, Number(precioVenta) || 0);
   const gananciaNeta = precioNum - costoNum;
   const roiPorcentaje =
-    costoNum > 0 ? Math.round((gananciaNeta / costoNum) * 100) : 0;
+    !esConsignacion && costoNum > 0
+      ? Math.round((gananciaNeta / costoNum) * 100)
+      : 0;
 
   const isPermuta = metodoPago === 'Permuta + Efectivo';
   const permutaValorNum = isPermuta ? Math.max(0, Number(permutaValor) || 0) : 0;
@@ -119,6 +128,7 @@ export const NewCashSaleModal: React.FC<NewCashSaleModalProps> = ({
         vehiculoNombre: selectedVehicle
           ? selectedVehicle.nombre
           : manualNombre.trim().toUpperCase(),
+        esConsignacion,
         costoInversion: costoNum,
         precioVenta: precioNum,
         gananciaNeta,
@@ -189,6 +199,7 @@ export const NewCashSaleModal: React.FC<NewCashSaleModalProps> = ({
               {availableVehicles.map((v) => (
                 <option key={v.id} value={v.id}>
                   {v.nombre} ({v.anio}) — Contado: {formatARS(v.precioContado)}
+                  {isVehicleConsignacion(v) ? ' [CONSIGNACIÓN]' : ''}
                 </option>
               ))}
               <option value="manual">+ Carga rápida manual (unidad fuera de stock)</option>
@@ -211,10 +222,32 @@ export const NewCashSaleModal: React.FC<NewCashSaleModalProps> = ({
             </div>
           )}
 
+          {/* Consignación Toggle */}
+          <label
+            className={`flex items-center justify-between gap-2 rounded-xl border px-3.5 py-2.5 text-xs cursor-pointer ${
+              esConsignacion
+                ? 'bg-purple-50 border-purple-200 text-purple-900'
+                : 'bg-zinc-50 border-zinc-200 text-zinc-700'
+            }`}
+          >
+            <span className="flex items-center gap-2 font-semibold">
+              <Handshake className="w-4 h-4 text-purple-600" />
+              Unidad en Consignación (no suma a capital propio; solo suma tu ganancia)
+            </span>
+            <input
+              type="checkbox"
+              checked={esConsignacion}
+              onChange={(e) => setEsConsignacion(e.target.checked)}
+              className="accent-purple-600 w-4 h-4"
+            />
+          </label>
+
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
               <label className="block text-[11px] font-medium text-zinc-600 mb-1">
-                Costo / Inversión ($) *
+                {esConsignacion
+                  ? 'Monto a rendir al dueño ($) *'
+                  : 'Costo / Inversión ($) *'}
               </label>
               <input
                 type="number"
@@ -258,23 +291,34 @@ export const NewCashSaleModal: React.FC<NewCashSaleModalProps> = ({
           <div className="rounded-xl bg-zinc-50 border border-zinc-200 p-4 grid grid-cols-3 gap-3 text-center">
             <div>
               <span className="block text-[10px] text-zinc-500 uppercase font-semibold">
-                Inversión (Costo)
+                {esConsignacion ? 'Inversión Propia' : 'Inversión (Costo)'}
               </span>
               <span className="text-sm font-bold text-zinc-900 mt-0.5 block">
-                {formatARS(costoNum)}
+                {esConsignacion ? formatARS(0) : formatARS(costoNum)}
               </span>
             </div>
             <div>
-              <span className="block text-[10px] text-blue-700 uppercase font-semibold">
-                Recuperado (100%)
+              <span
+                className={`block text-[10px] uppercase font-semibold ${
+                  esConsignacion ? 'text-purple-700' : 'text-blue-700'
+                }`}
+              >
+                {esConsignacion ? 'A rendir al dueño' : 'Recuperado (100%)'}
               </span>
-              <span className="text-sm font-bold text-blue-700 mt-0.5 block">
+              <span
+                className={`text-sm font-bold mt-0.5 block ${
+                  esConsignacion ? 'text-purple-700' : 'text-blue-700'
+                }`}
+              >
                 {formatARS(costoNum)}
               </span>
             </div>
             <div>
               <span className="block text-[10px] text-emerald-700 uppercase font-semibold flex items-center justify-center gap-1">
-                <TrendingUp className="w-3 h-3" /> Ganancia Neta ({roiPorcentaje}% ROI)
+                <TrendingUp className="w-3 h-3" />{' '}
+                {esConsignacion
+                  ? 'Tu Ganancia Neta'
+                  : `Ganancia Neta (${roiPorcentaje}% ROI)`}
               </span>
               <span
                 className={`text-sm font-extrabold mt-0.5 block ${

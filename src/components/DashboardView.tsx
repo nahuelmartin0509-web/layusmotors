@@ -19,9 +19,14 @@ import {
   Loader2,
   Eye,
   X,
+  Handshake,
 } from 'lucide-react';
 import { CashSale, ClientOperation, Vehicle } from '../types';
-import { computeDashboardMetrics, computeMonthlyReport } from '../utils/finance';
+import {
+  computeDashboardMetrics,
+  computeMonthlyReport,
+  getOperationSummary,
+} from '../utils/finance';
 import {
   buildWhatsAppUrl,
   formatARS,
@@ -52,8 +57,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
   const [downloadingPdf, setDownloadingPdf] = useState(false);
   const [showMonthDetail, setShowMonthDetail] = useState<string | null>(null);
 
-  const metrics = computeDashboardMetrics(operations, vehicles, cashSales);
-  const monthlyReport = computeMonthlyReport(operations, reportMonth);
+  const todayISO = getTodayISO();
+  const currentMonthKey = todayISO.slice(0, 7);
+  const metrics = computeDashboardMetrics(operations, vehicles, cashSales, todayISO);
+  const monthlyReport = computeMonthlyReport(
+    operations,
+    reportMonth,
+    vehicles,
+    todayISO
+  );
+
+  const reportCubiertoDelMes =
+    monthlyReport.cobradoDelMesEnMes + monthlyReport.cobradoDelMesOtroMes;
+  const reportExtrasEnMes =
+    monthlyReport.cobradoOtrosMesesEnMes + monthlyReport.moraCobradaMes;
+  const clientesConGananciaMes = monthlyReport.gananciaPorCliente.filter(
+    (c) => c.gananciaPrevistaMes > 0
+  );
 
   const whatsappReportText = [
     `📊 *LAYUSMOTORSOK — INGRESOS Y GANANCIAS*`,
@@ -65,7 +85,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     ``,
     `💵 Total de cuotas programadas: ${formatARS(monthlyReport.totalProgramadoCuotas)}`,
     ``,
-    `✅ Cuotas ya cobradas: ${formatARS(monthlyReport.totalCobradoCuotas)}`,
+    `✅ Cuotas del mes cubiertas: ${formatARS(reportCubiertoDelMes)}`,
+    ...(reportExtrasEnMes > 0
+      ? [
+          ``,
+          `✨ Otros meses / adelantadas / mora cobrados en el mes: +${formatARS(reportExtrasEnMes)}`,
+          ``,
+          `🏦 Total cobrado real en caja del mes: ${formatARS(monthlyReport.totalCobradoCuotas)}`,
+        ]
+      : []),
     ``,
     `⏳ Cuotas pendientes de cobro: ${formatARS(monthlyReport.totalPendienteCuotas)}`,
     ``,
@@ -73,12 +101,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     `📈 *2. GANANCIA DEL MES*`,
     `━━━━━━━━━━━━━━`,
     ``,
-    ...(monthlyReport.gananciaPorCliente.length > 0
-      ? monthlyReport.gananciaPorCliente.flatMap((c) => [
-          `🏍️ ${c.clienteNombre}: ${formatARS(c.gananciaMes)}`,
+    ...(clientesConGananciaMes.length > 0
+      ? clientesConGananciaMes.flatMap((c) => [
+          `🏍️ ${c.clienteNombre}${c.esConsignacion ? ' (Consig.)' : ''}: ${formatARS(c.gananciaPrevistaMes)}`,
           ``,
         ])
-      : [`Sin ganancias registradas en este mes.`, ``]),
+      : [`Sin ganancias programadas en este mes.`, ``]),
     `━━━━━━━━━━━━━━`,
     ``,
     `💰 *GANANCIA TOTAL ESTIMADA: ${formatARS(monthlyReport.gananciaPrevistaMes)}*`,
@@ -93,6 +121,12 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     `💼 Recuperación de capital: ${formatARS(monthlyReport.recuperacionPrevistaMes)}`,
     ``,
     `⏳ Pendiente de ingresar: ${formatARS(monthlyReport.totalPendienteCuotas)}`,
+    ...(monthlyReport.consignacionARendirProyectado > 0
+      ? [
+          ``,
+          `🟣 Consignaciones a rendir a dueños (excluido): ${formatARS(monthlyReport.consignacionARendirProyectado)}`,
+        ]
+      : []),
     ``,
     `*LAYUSMOTORSOK*`,
   ].join('\n');
@@ -141,7 +175,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       pdf.setFontSize(8);
       pdf.setTextColor(200, 200, 205);
       pdf.text(
-        `LAYUS MOTORS OK • Emitido: ${formatDateAR(getTodayISO())}`,
+        `LAYUS MOTORS OK • Emitido: ${formatDateAR(todayISO)}`,
         pageW - 14,
         23,
         { align: 'right' }
@@ -152,7 +186,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(10);
       pdf.setTextColor(24, 24, 27);
-      pdf.text('1. INGRESOS POR CUOTAS DEL MES', 14, y);
+      pdf.text('1. INGRESOS POR CUOTAS DEL MES (PARTE LAYUS MOTORS)', 14, y);
       y += 4;
 
       const boxW = (pageW - 34) / 3;
@@ -160,18 +194,24 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         {
           label: 'TOTAL PROGRAMADAS',
           val: formatARS(monthlyReport.totalProgramadoCuotas),
+          sub: `Cubiertas: ${formatARS(reportCubiertoDelMes)}`,
           bg: [248, 250, 252] as const,
           txt: [24, 24, 27] as const,
         },
         {
-          label: 'YA COBRADAS',
+          label: 'CAJA COBRADA EN EL MES',
           val: formatARS(monthlyReport.totalCobradoCuotas),
+          sub:
+            reportExtrasEnMes > 0
+              ? `Incl. ${formatARS(reportExtrasEnMes)} otros meses/mora`
+              : 'Solo cuotas de este mes',
           bg: [236, 253, 245] as const,
           txt: [5, 150, 105] as const,
         },
         {
           label: 'PENDIENTES DE COBRO',
           val: formatARS(monthlyReport.totalPendienteCuotas),
+          sub: 'Cuotas del mes sin abonar',
           bg: [255, 251, 235] as const,
           txt: [217, 119, 6] as const,
         },
@@ -181,23 +221,27 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         const bx = 14 + idx * (boxW + 3);
         pdf.setFillColor(b.bg[0], b.bg[1], b.bg[2]);
         pdf.setDrawColor(228, 228, 231);
-        pdf.roundedRect(bx, y, boxW, 16, 2, 2, 'FD');
+        pdf.roundedRect(bx, y, boxW, 20, 2, 2, 'FD');
         pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(7);
+        pdf.setFontSize(6.8);
         pdf.setTextColor(113, 113, 122);
-        pdf.text(b.label, bx + 4, y + 5.5);
+        pdf.text(b.label, bx + 3.5, y + 5.2);
         pdf.setFontSize(11);
         pdf.setTextColor(b.txt[0], b.txt[1], b.txt[2]);
-        pdf.text(b.val, bx + 4, y + 12.5);
+        pdf.text(b.val, bx + 3.5, y + 12.2);
+        pdf.setFont('helvetica', 'normal');
+        pdf.setFontSize(6.5);
+        pdf.setTextColor(113, 113, 122);
+        pdf.text(b.sub, bx + 3.5, y + 17.2);
       });
 
-      y += 24;
+      y += 27;
 
       // Section 2: Ganancia del Mes por Cliente
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(10);
       pdf.setTextColor(24, 24, 27);
-      pdf.text('2. DETALLE DE GANANCIA DEL MES POR CLIENTE', 14, y);
+      pdf.text('2. DETALLE DE CUOTAS Y GANANCIA POR CLIENTE', 14, y);
       y += 4;
 
       const drawTableHeader = (startY: number) => {
@@ -205,17 +249,18 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         pdf.rect(14, startY, pageW - 28, 7.5, 'F');
         pdf.setTextColor(255, 255, 255);
         pdf.setFont('helvetica', 'bold');
-        pdf.setFontSize(7.5);
+        pdf.setFontSize(7.2);
         pdf.text('CLIENTE', 17, startY + 5);
-        pdf.text('UNIDAD', 84, startY + 5);
-        pdf.text('COBRADO MES', 152, startY + 5, { align: 'right' });
+        pdf.text('UNIDAD', 76, startY + 5);
+        pdf.text('PROG. MES', 136, startY + 5, { align: 'right' });
+        pdf.text('COBRADO', 164, startY + 5, { align: 'right' });
         pdf.text('GANANCIA MES', pageW - 17, startY + 5, { align: 'right' });
         return startY + 7.5;
       };
 
       y = drawTableHeader(y);
       pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(8);
+      pdf.setFontSize(7.8);
 
       if (monthlyReport.gananciaPorCliente.length === 0) {
         pdf.setTextColor(113, 113, 122);
@@ -223,31 +268,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         y += 10;
       } else {
         monthlyReport.gananciaPorCliente.forEach((c, idx) => {
-          if (y > pageH - 45) {
+          if (y > pageH - 48) {
             pdf.addPage();
             y = drawTableHeader(16);
             pdf.setFont('helvetica', 'normal');
-            pdf.setFontSize(8);
+            pdf.setFontSize(7.8);
           }
           if (idx % 2 === 1) {
             pdf.setFillColor(248, 250, 252);
             pdf.rect(14, y, pageW - 28, 6.5, 'F');
           }
           pdf.setTextColor(24, 24, 27);
-          pdf.text(c.clienteNombre.slice(0, 32), 17, y + 4.5);
+          const nameTxt = `${c.clienteNombre}${c.esConsignacion ? ' (Consig.)' : ''}`;
+          pdf.text(nameTxt.slice(0, 29), 17, y + 4.5);
           pdf.setTextColor(82, 82, 91);
-          pdf.text(c.vehiculoNombre.slice(0, 28), 84, y + 4.5);
+          pdf.text(c.vehiculoNombre.slice(0, 23), 76, y + 4.5);
           pdf.setTextColor(24, 24, 27);
-          pdf.text(formatARS(c.cobradoMes), 152, y + 4.5, { align: 'right' });
+          pdf.text(formatARS(c.programadoMes), 136, y + 4.5, { align: 'right' });
+          pdf.text(formatARS(c.cobradoTotalMes), 164, y + 4.5, { align: 'right' });
           pdf.setFont('helvetica', 'bold');
           pdf.setTextColor(5, 150, 105);
-          pdf.text(formatARS(c.gananciaMes), pageW - 17, y + 4.5, { align: 'right' });
+          pdf.text(formatARS(c.gananciaPrevistaMes), pageW - 17, y + 4.5, {
+            align: 'right',
+          });
           pdf.setFont('helvetica', 'normal');
           y += 6.5;
         });
       }
 
-      if (y > pageH - 55) {
+      if (y > pageH - 58) {
         pdf.addPage();
         y = 18;
       } else {
@@ -255,9 +304,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       }
 
       // Section 3: Resumen Ejecutivo
+      const boxHeight = monthlyReport.consignacionARendirProyectado > 0 ? 42 : 36;
       pdf.setFillColor(244, 244, 245);
       pdf.setDrawColor(212, 212, 216);
-      pdf.roundedRect(14, y, pageW - 28, 36, 2, 2, 'FD');
+      pdf.roundedRect(14, y, pageW - 28, boxHeight, 2, 2, 'FD');
 
       pdf.setFont('helvetica', 'bold');
       pdf.setFontSize(9.5);
@@ -265,7 +315,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       pdf.text(`RESUMEN EJECUTIVO — ${monthlyReport.mesLabelUpper}`, 18, y + 7);
 
       pdf.setFont('helvetica', 'normal');
-      pdf.setFontSize(8.5);
+      pdf.setFontSize(8.3);
       const summaryLeft = [
         `Ingresos totales previstos: ${formatARS(monthlyReport.totalProgramadoCuotas)}`,
         `Ganancia total estimada: ${formatARS(monthlyReport.gananciaPrevistaMes)}`,
@@ -280,11 +330,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         `Cobrado en recuperación (real): ${formatARS(monthlyReport.cobradoRecuperacionMes)}`,
         `Cobrado de ganancia (real): ${formatARS(monthlyReport.cobradoGananciaMes)}`,
         `Total financiado en la calle: ${formatARS(metrics.totalEnLaCalle)}`,
-        `Inversión total a costo: ${formatARS(metrics.inversionTotalACosto)}`,
+        `Inversión total a costo propio: ${formatARS(metrics.inversionTotalACosto)}`,
       ];
       summaryRight.forEach((line, i) => {
         pdf.text(line, pageW - 18, y + 14 + i * 5.2, { align: 'right' });
       });
+
+      if (monthlyReport.consignacionARendirProyectado > 0) {
+        pdf.setTextColor(107, 33, 168);
+        pdf.setFontSize(7.8);
+        pdf.text(
+          `Nota Consignaciones: Excluye ${formatARS(monthlyReport.consignacionARendirProyectado)} a rendir a propietarios (solo incluye tu ganancia).`,
+          18,
+          y + 37.5
+        );
+      }
 
       pdf.setFontSize(7.5);
       pdf.setTextColor(161, 161, 170);
@@ -301,14 +361,20 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
     }
   };
 
+  const cubiertoMesActual =
+    metrics.cobradoDelMesEnMes + metrics.cobradoDelMesOtroMes;
   const porcentajeCobroMes =
     metrics.proyectadoMesActual > 0
-      ? Math.min(100, Math.round((metrics.cobradoMesActual / metrics.proyectadoMesActual) * 100))
+      ? Math.min(
+          100,
+          Math.round((cubiertoMesActual / metrics.proyectadoMesActual) * 100)
+        )
       : metrics.cobradoMesActual > 0
         ? 100
         : 0;
 
-  const diferenciaFinanciacion = metrics.gananciaFinanciadaTotal - metrics.gananciaContadoTotal;
+  const diferenciaFinanciacion =
+    metrics.gananciaFinanciadaTotal - metrics.gananciaContadoTotal;
 
   const disponiblesCount = vehicles.filter((v) => v.estado === 'disponible').length;
   const senadosCount = vehicles.filter((v) => v.estado === 'senado').length;
@@ -339,6 +405,85 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         )
       : 100;
 
+  const hasConsignacionMes =
+    metrics.consignacionARendirMesProyectado > 0 ||
+    metrics.consignacionARendirMesCobrado > 0 ||
+    metrics.consignacionGananciaMesProyectado > 0;
+
+  // Precalcular filas y totales de la tabla "Desglose de Saldos por Cliente Activo"
+  const activeTableRows = metrics.clientesConSaldo.map(({ op, summary }) => {
+    const isAtrasado = summary.grupoEstado === 'atrasado';
+    const cuotasEsteMes = op.cuotas.filter((c) =>
+      c.fechaVencimiento.startsWith(currentMonthKey)
+    );
+    const cuotaMesBruta = cuotasEsteMes.reduce((acc, c) => acc + c.monto, 0);
+    const cuotaMesPropia = cuotasEsteMes.reduce((acc, c) => {
+      const b = summary.desglosePorCuota[c.numero];
+      return acc + (summary.esConsignacion ? b?.montoGanancia || 0 : c.monto);
+    }, 0);
+    const cuotaMesPendientePropia = cuotasEsteMes
+      .filter((c) => c.estado === 'pendiente')
+      .reduce((acc, c) => {
+        const b = summary.desglosePorCuota[c.numero];
+        return acc + (summary.esConsignacion ? b?.montoGanancia || 0 : c.monto);
+      }, 0);
+    const cuotaMesPagadaPropia = cuotaMesPropia - cuotaMesPendientePropia;
+
+    const vencidasMesesAnteriores = summary.cuotasVencidas
+      .filter((c) => c.fechaVencimiento.slice(0, 7) < currentMonthKey)
+      .reduce((acc, c) => {
+        const b = summary.desglosePorCuota[c.numero];
+        return acc + (summary.esConsignacion ? b?.montoGanancia || 0 : c.monto);
+      }, 0);
+
+    const todasPagadas =
+      cuotasEsteMes.length > 0 &&
+      cuotasEsteMes.every((c) => c.estado !== 'pendiente');
+    const algunasPagadas =
+      cuotasEsteMes.length > 0 &&
+      !todasPagadas &&
+      cuotasEsteMes.some((c) => c.estado !== 'pendiente');
+
+    return {
+      op,
+      summary,
+      isAtrasado,
+      cuotasEsteMesCount: cuotasEsteMes.length,
+      cuotaMesBruta,
+      cuotaMesPropia,
+      cuotaMesPendientePropia,
+      cuotaMesPagadaPropia,
+      vencidasMesesAnteriores,
+      todasPagadas,
+      algunasPagadas,
+    };
+  });
+
+  const tablaSumCuotaMesPropia = activeTableRows.reduce(
+    (acc, r) => acc + r.cuotaMesPropia,
+    0
+  );
+  const tablaSumCuotaMesPendiente = activeTableRows.reduce(
+    (acc, r) => acc + r.cuotaMesPendientePropia,
+    0
+  );
+  const tablaSumCuotaMesPagada = activeTableRows.reduce(
+    (acc, r) => acc + r.cuotaMesPagadaPropia,
+    0
+  );
+  const tablaSumCobradoTotal = activeTableRows.reduce(
+    (acc, r) => acc + r.summary.totalIngresadoReal,
+    0
+  );
+  const tablaSumGananciaCobrada = activeTableRows.reduce(
+    (acc, r) => acc + r.summary.gananciaRealCobrada,
+    0
+  );
+  const tablaSumSaldoPendientePropio = activeTableRows.reduce(
+    (acc, r) => acc + r.summary.saldoPendientePropio,
+    0
+  );
+
   return (
     <div className="space-y-6">
       {/* Header */}
@@ -349,7 +494,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </h1>
           <p className="text-sm text-zinc-500">
             Resumen en tiempo real • Período actual:{' '}
-            <span className="text-zinc-900 font-semibold">{metrics.mesActualLabel}</span>
+            <span className="text-zinc-900 font-semibold">
+              {metrics.mesActualLabel}
+            </span>
           </p>
         </div>
         <div className="flex flex-wrap items-center gap-2">
@@ -386,34 +533,55 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <DollarSign className="w-4 h-4 text-emerald-600" />
             </div>
           </div>
-          <div>
+          <div className="space-y-1.5">
             <div className="text-2xl font-bold tracking-tight text-emerald-600">
               {formatARS(metrics.cobradoMesActual)}
             </div>
-            <p className="text-xs text-zinc-500 mt-1">
-              Total del mes (cobrado + pendiente):{' '}
-              <span className="text-zinc-900 font-semibold">
-                {formatARS(metrics.proyectadoMesActual)}
-              </span>{' '}
-              • Pendiente:{' '}
-              <span className="text-amber-600 font-semibold">
-                {formatARS(metrics.pendienteMesActual)}
-              </span>
-              {metrics.atrasadoMesesAnteriores > 0 && (
-                <>
-                  {' '}
-                  • Atrasado de meses anteriores:{' '}
-                  <span className="text-rose-600 font-semibold">
-                    {formatARS(metrics.atrasadoMesesAnteriores)}
-                  </span>
-                </>
+            <div className="text-[11px] text-zinc-600 space-y-0.5">
+              <div>
+                Programado del mes:{' '}
+                <strong className="text-zinc-900">
+                  {formatARS(metrics.proyectadoMesActual)}
+                </strong>
+              </div>
+              <div className="flex flex-wrap items-center gap-x-2">
+                <span>
+                  Cubierto:{' '}
+                  <strong className="text-emerald-700">
+                    {formatARS(cubiertoMesActual)}
+                  </strong>
+                </span>
+                <span>•</span>
+                <span>
+                  Pendiente:{' '}
+                  <strong className="text-amber-600">
+                    {formatARS(metrics.pendienteMesActual)}
+                  </strong>
+                </span>
+              </div>
+              {metrics.cobradoOtrosMesesEnMes > 0 && (
+                <div className="text-[10px] font-semibold text-blue-700 bg-blue-50 border border-blue-200 rounded-md px-2 py-0.5 inline-block mt-1">
+                  +{formatARS(metrics.cobradoOtrosMesesEnMes)} de otros meses cobrados este mes
+                </div>
               )}
-            </p>
+              {metrics.moraCobradaMes > 0 && (
+                <div className="text-[10px] font-semibold text-emerald-700">
+                  +{formatARS(metrics.moraCobradaMes)} en mora cobrada
+                </div>
+              )}
+              {metrics.consignacionARendirMesProyectado > 0 && (
+                <div className="text-[10px] text-purple-700 font-medium">
+                  Excl. {formatARS(metrics.consignacionARendirMesProyectado)} a rendir a dueños (consig.)
+                </div>
+              )}
+            </div>
           </div>
           <div className="mt-4">
             <div className="flex items-center justify-between text-[11px] mb-1.5">
-              <span className="text-zinc-500">Efectividad (incl. adelantadas)</span>
-              <span className="font-semibold text-zinc-900">{porcentajeCobroMes}%</span>
+              <span className="text-zinc-500">Avance cuotas del mes</span>
+              <span className="font-semibold text-zinc-900">
+                {porcentajeCobroMes}%
+              </span>
             </div>
             <div className="w-full h-1.5 bg-zinc-100 rounded-full overflow-hidden">
               <div
@@ -423,7 +591,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
             <button
               type="button"
-              onClick={() => setShowMonthDetail(getTodayISO().slice(0, 7))}
+              onClick={() => setShowMonthDetail(currentMonthKey)}
               className="mt-3 w-full py-1.5 px-2.5 rounded-lg bg-zinc-50 hover:bg-zinc-100 border border-zinc-200 text-[11px] font-semibold text-zinc-700 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
             >
               <Eye className="w-3.5 h-3.5 text-emerald-600" />
@@ -448,8 +616,15 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
             <p className="text-xs text-zinc-500 mt-1">
               En {metrics.clientesConSaldo.length}{' '}
-              {metrics.clientesConSaldo.length === 1 ? 'operación activa' : 'operaciones activas'}
+              {metrics.clientesConSaldo.length === 1
+                ? 'operación activa'
+                : 'operaciones activas'}
             </p>
+            {metrics.consignacionARendirCalle > 0 && (
+              <p className="text-[10px] text-purple-700 font-medium mt-1">
+                Solo capital propio + tu ganancia en consignaciones
+              </p>
+            )}
           </div>
           <div className="mt-4 pt-3 border-t border-zinc-100 flex items-center justify-between text-[11px] text-zinc-500">
             <span>Stock disponible: {disponiblesCount}</span>
@@ -472,14 +647,21 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {formatARS(metrics.saldoPendienteTotal)}
             </div>
             <p className="text-xs text-zinc-500 mt-1">
-              Total restante entre clientes activos
+              Saldo propio + tu ganancia en consignaciones
             </p>
+            {metrics.consignacionARendirCalle > 0 && (
+              <p className="text-[10px] text-purple-700 font-medium mt-1">
+                +{formatARS(metrics.consignacionARendirCalle)} a rendir a dueños (consig.)
+              </p>
+            )}
           </div>
           <div className="mt-4 pt-3 border-t border-zinc-100 flex items-center justify-between text-[11px]">
             <span className="text-zinc-500">Cuotas vencidas:</span>
             <span
               className={`font-semibold ${
-                metrics.alertasVencidas.length > 0 ? 'text-rose-600' : 'text-emerald-600'
+                metrics.alertasVencidas.length > 0
+                  ? 'text-rose-600'
+                  : 'text-emerald-600'
               }`}
             >
               {metrics.alertasVencidas.length}
@@ -502,7 +684,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {formatARS(metrics.gananciaFinanciadaTotal)}
             </div>
             <p className="text-xs text-zinc-500 mt-1">
-              Ganancia financiada total
+              Ganancia financiada total (propia + consig.)
             </p>
           </div>
           <div className="mt-4 pt-3 border-t border-zinc-100 space-y-1 text-[11px]">
@@ -533,7 +715,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 Rentabilidad Unificada (Ganancia Real en Mano)
               </h2>
               <p className="text-xs text-zinc-500">
-                Suma de ganancia por ventas de contado + porción de ganancia real ya cobrada en cuotas
+                Ganancia por ventas de contado + ganancia real cobrada en financiación (incl. consignaciones)
               </p>
             </div>
             <div className="inline-flex items-center bg-zinc-100 border border-zinc-200 p-1 rounded-xl self-start">
@@ -571,7 +753,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 {formatARS(gananciaContadoScope)}
               </span>
               <span className="text-[10px] text-zinc-500">
-                {cantContadoScope} {cantContadoScope === 1 ? 'operación' : 'operaciones'}
+                {cantContadoScope}{' '}
+                {cantContadoScope === 1 ? 'operación' : 'operaciones'}
               </span>
             </div>
 
@@ -583,7 +766,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 {formatARS(gananciaFinanciacionScope)}
               </span>
               <span className="text-[10px] text-zinc-500">
-                Solo excedente sobre costo
+                {profitScope === 'mes' && metrics.gananciaEntregaInicialMes > 0
+                  ? `Cuotas: ${formatARS(metrics.cobradoGananciaMes)} + Entregas: ${formatARS(metrics.gananciaEntregaInicialMes)}`
+                  : 'Solo excedente sobre costo'}
               </span>
             </div>
 
@@ -606,16 +791,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div>
             <h2 className="text-sm font-bold text-zinc-900 flex items-center gap-2">
               <Layers className="w-4 h-4 text-blue-600" />
-              Resumen de Capital (Inversión vs. Recuperado)
+              Resumen de Capital Propio (Inversión vs. Recuperado)
             </h2>
             <p className="text-xs text-zinc-500">
-              Estado global del capital puesto en unidades vendidas
+              Capital propio puesto en unidades vendidas (excluye consignaciones)
             </p>
           </div>
 
           <div className="space-y-2 text-xs">
             <div className="flex items-center justify-between py-1 border-b border-zinc-100">
-              <span className="text-zinc-500">Inversión Total (Costo):</span>
+              <span className="text-zinc-500">Inversión Propia (Costo):</span>
               <span className="font-bold text-zinc-900">
                 {formatARS(metrics.inversionTotalGlobal)}
               </span>
@@ -623,7 +808,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             <div className="flex items-center justify-between py-1 border-b border-zinc-100">
               <span className="text-zinc-500">Capital Ya Recuperado:</span>
               <span className="font-bold text-blue-700">
-                {formatARS(metrics.capitalRecuperadoGlobal)} ({porcentajeRecuperadoGlobal}%)
+                {formatARS(metrics.capitalRecuperadoGlobal)} (
+                {porcentajeRecuperadoGlobal}%)
               </span>
             </div>
             <div className="flex items-center justify-between py-1">
@@ -644,23 +830,31 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
       </div>
 
       {/* Desglose Real del Ingreso del Mes: Recuperación de Capital vs. Ganancia Neta */}
-      <div className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-xs">
-        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
+      <div className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-xs space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div>
             <h2 className="text-sm font-semibold text-zinc-900">
               ¿Cuánto debo cobrar en {metrics.mesActualLabel}? — Desglose Real del Ingreso
             </h2>
             <p className="text-xs text-zinc-500">
-              Diferenciación automática entre reposición de costo de unidades y ganancia libre
+              Diferenciación automática entre reposición de costo propio y ganancia libre (excluye capital a rendir de consignaciones)
             </p>
           </div>
-          <div className="text-xs font-medium text-zinc-600">
-            Total a cobrar este mes:{' '}
-            <span className="font-bold text-zinc-900">
-              {formatARS(metrics.proyectadoMesActual)}
-            </span>{' '}
-            ({formatARS(metrics.cobradoMesActual)} cobrado /{' '}
-            {formatARS(metrics.pendienteMesActual)} pendiente)
+          <div className="text-xs font-medium text-zinc-600 text-left sm:text-right">
+            <div>
+              Programado del mes:{' '}
+              <span className="font-bold text-zinc-900">
+                {formatARS(metrics.proyectadoMesActual)}
+              </span>{' '}
+              ({formatARS(cubiertoMesActual)} cubierto /{' '}
+              {formatARS(metrics.pendienteMesActual)} pendiente)
+            </div>
+            {metrics.cobradoOtrosMesesEnMes > 0 && (
+              <div className="text-[11px] text-blue-700 font-semibold mt-0.5">
+                + {formatARS(metrics.cobradoOtrosMesesEnMes)} cobrados en este mes de cuotas de otros meses (Caja total:{' '}
+                {formatARS(metrics.cobradoMesActual)})
+              </div>
+            )}
           </div>
         </div>
 
@@ -668,10 +862,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           <div className="rounded-xl bg-blue-50/70 border border-blue-200 p-4 flex items-center justify-between gap-4">
             <div>
               <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-blue-800">
-                🔵 Ingreso por Recuperación de Capital
+                🔵 Ingreso por Recuperación de Capital Propio
               </span>
               <p className="text-[11px] text-blue-700/80 mt-0.5">
-                Repone el costo total invertido en los vehículos
+                Repone el costo invertido en vehículos propios
               </p>
               <p className="text-xs text-blue-800 mt-2">
                 Proyectado del mes:{' '}
@@ -694,7 +888,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 🟢 Ingreso por Ganancia Neta Real
               </span>
               <p className="text-[11px] text-emerald-700/80 mt-0.5">
-                Ganancia libre para Layus Motors (costo ya cubierto)
+                Ganancia libre de Layus Motors (unidades propias + comisión de consignaciones)
               </p>
               <p className="text-xs text-emerald-800 mt-2">
                 Proyectado del mes:{' '}
@@ -711,6 +905,35 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
           </div>
         </div>
+
+        {/* Bloque separado de Consignaciones si existen */}
+        {hasConsignacionMes && (
+          <div className="rounded-xl bg-purple-50/80 border border-purple-200 px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-2 text-xs">
+            <div className="flex items-start gap-2">
+              <Handshake className="w-4 h-4 text-purple-700 shrink-0 mt-0.5" />
+              <div>
+                <span className="font-bold text-purple-900">
+                  Consignaciones en {metrics.mesActualLabel} (dinero de terceros — excluido de tu capital)
+                </span>
+                <p className="text-[11px] text-purple-800/90 mt-0.5">
+                  A rendir a dueños este mes:{' '}
+                  <strong>{formatARS(metrics.consignacionARendirMesProyectado)}</strong>{' '}
+                  (Cobrado: {formatARS(metrics.consignacionARendirMesCobrado)} • Pendiente:{' '}
+                  {formatARS(metrics.consignacionARendirMesPendiente)})
+                </p>
+              </div>
+            </div>
+            <div className="text-left sm:text-right shrink-0">
+              <span className="block text-[10px] uppercase font-semibold text-purple-700">
+                Tu Ganancia Consig. (ya sumada)
+              </span>
+              <span className="text-sm font-extrabold text-emerald-700">
+                {formatARS(metrics.consignacionGananciaMesCobrado)} /{' '}
+                {formatARS(metrics.consignacionGananciaMesProyectado)}
+              </span>
+            </div>
+          </div>
+        )}
       </div>
 
       {/* Bloque Directo: COBRADO DEL MES / TOTAL FINANCIADO EN LA CALLE / INVERSIÓN TOTAL A COSTO */}
@@ -730,7 +953,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </div>
           <div className="space-y-2 text-xs">
             <div className="flex items-center justify-between py-1.5 border-b border-zinc-100">
-              <span className="text-zinc-600 font-medium">1. Cobrado Total:</span>
+              <span className="text-zinc-600 font-medium">1. Cobrado Total (caja):</span>
               <span className="text-base font-extrabold text-zinc-900">
                 {formatARS(monthlyReport.totalCobradoCuotas)}
               </span>
@@ -747,6 +970,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 {formatARS(monthlyReport.cobradoGananciaMes)}
               </span>
             </div>
+            {monthlyReport.cobradoOtrosMesesEnMes > 0 && (
+              <div className="text-[10px] text-blue-700 bg-blue-50 border border-blue-200 rounded-lg px-2.5 py-1">
+                Incluye {formatARS(monthlyReport.cobradoOtrosMesesEnMes)} de cuotas de otros meses cobradas en {monthlyReport.mesLabelUpper}
+              </div>
+            )}
+            {monthlyReport.consignacionARendirCobrado > 0 && (
+              <div className="text-[10px] text-purple-700 bg-purple-50 border border-purple-200 rounded-lg px-2.5 py-1">
+                Excluye {formatARS(monthlyReport.consignacionARendirCobrado)} cobrados a rendir a dueños (consig.)
+              </div>
+            )}
           </div>
           <button
             type="button"
@@ -765,7 +998,9 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
           </h3>
           <div className="space-y-2 text-xs">
             <div className="flex items-center justify-between py-1.5 border-b border-zinc-100">
-              <span className="text-zinc-600 font-medium">1. Total (por cobrar):</span>
+              <span className="text-zinc-600 font-medium">
+                1. Total (por cobrar propio):
+              </span>
               <span className="text-base font-extrabold text-amber-600">
                 {formatARS(metrics.totalEnLaCalle)}
               </span>
@@ -782,6 +1017,11 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 {formatARS(metrics.cobradoRecuperacionCalle)}
               </span>
             </div>
+            {metrics.consignacionARendirCalle > 0 && (
+              <div className="text-[10px] text-purple-700 bg-purple-50 border border-purple-200 rounded-lg px-2.5 py-1">
+                Consignación aparte: {formatARS(metrics.consignacionARendirCalle)} a rendir a dueños (tu ganancia pendiente de {formatARS(metrics.consignacionGananciaCalle)} ya está arriba)
+              </div>
+            )}
           </div>
         </div>
 
@@ -801,7 +1041,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </div>
             <div className="mt-2 pt-2 border-t border-zinc-100 space-y-1 text-[11px] text-zinc-600">
               <div className="flex justify-between">
-                <span>Costo en unidades vendidas:</span>
+                <span>Costo en unidades propias vendidas:</span>
                 <span className="font-semibold text-zinc-900">
                   {formatARS(metrics.inversionTotalGlobal)}
                 </span>
@@ -810,7 +1050,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 <span>Costo en stock propio disponible/señado:</span>
                 <span className="font-semibold text-zinc-900">
                   {formatARS(
-                    Math.max(0, metrics.inversionTotalACosto - metrics.inversionTotalGlobal)
+                    Math.max(
+                      0,
+                      metrics.inversionTotalACosto - metrics.inversionTotalGlobal
+                    )
                   )}
                 </span>
               </div>
@@ -819,7 +1062,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
         </div>
       </div>
 
-      {/* Reporte Mensual Estilo LayusMotorsOK (Copiar / WhatsApp) */}
+      {/* Reporte Mensual Estilo LayusMotorsOK (Copiar / WhatsApp / PDF) */}
       <div className="bg-white border border-zinc-200 rounded-2xl p-5 shadow-xs space-y-4">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
           <div>
@@ -828,7 +1071,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               Reporte Mensual de Ingresos y Ganancias — {monthlyReport.mesLabelUpper}
             </h2>
             <p className="text-xs text-zinc-500">
-              Resumen automático por cliente con el formato de control diario listo para copiar o enviar por WhatsApp
+              Resumen automático reconciliado por cliente listo para descargar en PDF o enviar por WhatsApp
             </p>
           </div>
           <div className="flex flex-wrap items-center gap-2">
@@ -890,10 +1133,13 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 Alertas Rápidas de Cobranza
               </h2>
             </div>
-            <span className="text-[11px] text-zinc-500">Próx. 7 días y vencidas</span>
+            <span className="text-[11px] text-zinc-500">
+              Próx. 7 días y vencidas
+            </span>
           </div>
 
-          {metrics.alertasVencidas.length === 0 && metrics.alertasProximas.length === 0 ? (
+          {metrics.alertasVencidas.length === 0 &&
+          metrics.alertasProximas.length === 0 ? (
             <div className="flex-1 flex flex-col items-center justify-center py-10 text-center">
               <div className="w-10 h-10 rounded-full bg-emerald-50 border border-emerald-200 flex items-center justify-center mb-3">
                 <CheckCircle2 className="w-5 h-5 text-emerald-600" />
@@ -904,8 +1150,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               </p>
             </div>
           ) : (
-            <div className="space-y-3 overflow-y-auto max-h-[380px] pr-1">
-              {metrics.alertasVencidas.map(({ op, cuota, diasAtraso }) => {
+            <div className="space-y-3 overflow-y-auto max-h-[420px] pr-1">
+              {metrics.alertasVencidas.map(({ op, cuota, diasAtraso, esConsignacion }) => {
                 const msg = `Hola ${op.clienteNombre}, te escribimos de *Layus Motors* (Termas de Río Hondo). Te recordamos que tu Cuota ${cuota.numero}/${op.cuotas.length} por ${op.vehiculoNombre} de ${formatARS(cuota.monto)} venció el ${formatDateAR(cuota.fechaVencimiento)} (${diasAtraso} días de atraso). ¡Quedamos a disposición!`;
                 return (
                   <div
@@ -914,14 +1160,22 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   >
                     <div className="flex items-start justify-between gap-2">
                       <div>
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-200 mb-1">
-                          VENCIDA • {diasAtraso}d atraso
-                        </span>
+                        <div className="flex flex-wrap items-center gap-1 mb-1">
+                          <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-rose-100 text-rose-700 border border-rose-200">
+                            VENCIDA • {diasAtraso}d atraso
+                          </span>
+                          {esConsignacion && (
+                            <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-purple-100 text-purple-800">
+                              Consig.
+                            </span>
+                          )}
+                        </div>
                         <p className="text-sm font-semibold text-zinc-900">
                           {op.clienteNombre}
                         </p>
                         <p className="text-xs text-zinc-600">
-                          {op.vehiculoNombre} • Cuota {cuota.numero}/{op.cuotas.length}
+                          {op.vehiculoNombre} • Cuota {cuota.numero}/
+                          {op.cuotas.length}
                         </p>
                       </div>
                       <div className="text-right">
@@ -955,57 +1209,67 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 );
               })}
 
-              {metrics.alertasProximas.map(({ op, cuota, diasRestantes }) => {
-                const msg = `Hola ${op.clienteNombre}, te saludamos de *Layus Motors*. Te recordamos que el ${formatDateAR(cuota.fechaVencimiento)} vence tu Cuota ${cuota.numero}/${op.cuotas.length} por ${op.vehiculoNombre} (${formatARS(cuota.monto)}). ¡Muchas gracias!`;
-                return (
-                  <div
-                    key={`${op.id}-${cuota.numero}`}
-                    className="rounded-xl bg-amber-50 border border-amber-200 p-3.5 space-y-2.5"
-                  >
-                    <div className="flex items-start justify-between gap-2">
-                      <div>
-                        <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200 mb-1">
-                          {diasRestantes === 0
-                            ? 'VENCE HOY'
-                            : `VENCE EN ${diasRestantes} DÍAS`}
-                        </span>
-                        <p className="text-sm font-semibold text-zinc-900">
-                          {op.clienteNombre}
-                        </p>
-                        <p className="text-xs text-zinc-600">
-                          {op.vehiculoNombre} • Cuota {cuota.numero}/{op.cuotas.length}
-                        </p>
+              {metrics.alertasProximas.map(
+                ({ op, cuota, diasRestantes, esConsignacion }) => {
+                  const msg = `Hola ${op.clienteNombre}, te saludamos de *Layus Motors*. Te recordamos que el ${formatDateAR(cuota.fechaVencimiento)} vence tu Cuota ${cuota.numero}/${op.cuotas.length} por ${op.vehiculoNombre} (${formatARS(cuota.monto)}). ¡Muchas gracias!`;
+                  return (
+                    <div
+                      key={`${op.id}-${cuota.numero}`}
+                      className="rounded-xl bg-amber-50 border border-amber-200 p-3.5 space-y-2.5"
+                    >
+                      <div className="flex items-start justify-between gap-2">
+                        <div>
+                          <div className="flex flex-wrap items-center gap-1 mb-1">
+                            <span className="inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200">
+                              {diasRestantes === 0
+                                ? 'VENCE HOY'
+                                : `VENCE EN ${diasRestantes} DÍAS`}
+                            </span>
+                            {esConsignacion && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[10px] font-semibold bg-purple-100 text-purple-800">
+                                Consig.
+                              </span>
+                            )}
+                          </div>
+                          <p className="text-sm font-semibold text-zinc-900">
+                            {op.clienteNombre}
+                          </p>
+                          <p className="text-xs text-zinc-600">
+                            {op.vehiculoNombre} • Cuota {cuota.numero}/
+                            {op.cuotas.length}
+                          </p>
+                        </div>
+                        <div className="text-right">
+                          <p className="text-sm font-bold text-amber-700">
+                            {formatARS(cuota.monto)}
+                          </p>
+                          <p className="text-[11px] text-zinc-500">
+                            Vto: {formatDateAR(cuota.fechaVencimiento)}
+                          </p>
+                        </div>
                       </div>
-                      <div className="text-right">
-                        <p className="text-sm font-bold text-amber-700">
-                          {formatARS(cuota.monto)}
-                        </p>
-                        <p className="text-[11px] text-zinc-500">
-                          Vto: {formatDateAR(cuota.fechaVencimiento)}
-                        </p>
+                      <div className="flex items-center gap-2 pt-1">
+                        <a
+                          href={buildWhatsAppUrl(op.clienteTelefono, msg)}
+                          target="_blank"
+                          rel="noopener noreferrer"
+                          className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition-colors"
+                        >
+                          <MessageCircle className="w-3.5 h-3.5" />
+                          Recordar WhatsApp
+                        </a>
+                        <button
+                          onClick={() => onSelectOperation(op.id)}
+                          className="inline-flex items-center justify-center gap-1 py-1.5 px-3 rounded-lg bg-white hover:bg-zinc-50 border border-zinc-200 text-xs font-medium text-zinc-700 transition-colors cursor-pointer"
+                        >
+                          Cobrar
+                          <ArrowUpRight className="w-3.5 h-3.5" />
+                        </button>
                       </div>
                     </div>
-                    <div className="flex items-center gap-2 pt-1">
-                      <a
-                        href={buildWhatsAppUrl(op.clienteTelefono, msg)}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="flex-1 inline-flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-medium transition-colors"
-                      >
-                        <MessageCircle className="w-3.5 h-3.5" />
-                        Recordar WhatsApp
-                      </a>
-                      <button
-                        onClick={() => onSelectOperation(op.id)}
-                        className="inline-flex items-center justify-center gap-1 py-1.5 px-3 rounded-lg bg-white hover:bg-zinc-50 border border-zinc-200 text-xs font-medium text-zinc-700 transition-colors cursor-pointer"
-                      >
-                        Cobrar
-                        <ArrowUpRight className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
+                  );
+                }
+              )}
             </div>
           )}
         </div>
@@ -1027,7 +1291,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             </button>
           </div>
 
-          {metrics.clientesConSaldo.length === 0 ? (
+          {activeTableRows.length === 0 ? (
             <div className="py-12 text-center text-xs text-zinc-500">
               No hay clientes con saldo pendiente actualmente.
             </div>
@@ -1046,38 +1310,23 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100 text-sm">
-                  {metrics.clientesConSaldo.map(({ op, summary }) => {
-                    const isAtrasado = summary.grupoEstado === 'atrasado';
-                    const currentMonthKey = getTodayISO().slice(0, 7);
-                    const cuotasEsteMes = op.cuotas.filter((c) =>
-                      c.fechaVencimiento.startsWith(currentMonthKey)
-                    );
-                    const montoCuotaMes = cuotasEsteMes.reduce(
-                      (acc, c) => acc + c.monto,
-                      0
-                    );
-                    const pendientesEsteMes = cuotasEsteMes.filter(
-                      (c) => c.estado === 'pendiente'
-                    );
-                    const cuotaMesPagada =
-                      cuotasEsteMes.length > 0 && pendientesEsteMes.length === 0;
-                    const atrasadas = summary.cuotasVencidas.filter(
-                      (c) => !c.fechaVencimiento.startsWith(currentMonthKey)
-                    );
-                    const montoAtrasado = atrasadas.reduce(
-                      (acc, c) => acc + c.monto,
-                      0
-                    );
-                    const proxima = summary.proximaCuota;
-
+                  {activeTableRows.map((row) => {
+                    const { op, summary } = row;
                     return (
                       <tr
                         key={op.id}
                         className="hover:bg-zinc-50 transition-colors"
                       >
                         <td className="py-3.5 pr-3">
-                          <div className="font-semibold text-zinc-900 text-xs sm:text-sm">
-                            {op.clienteNombre}
+                          <div className="flex flex-wrap items-center gap-1.5">
+                            <span className="font-semibold text-zinc-900 text-xs sm:text-sm">
+                              {op.clienteNombre}
+                            </span>
+                            {summary.esConsignacion && (
+                              <span className="inline-flex items-center px-1.5 py-0.5 rounded-md text-[9px] font-bold bg-purple-50 text-purple-700 border border-purple-200">
+                                CONSIG.
+                              </span>
+                            )}
                           </div>
                           <div className="text-[11px] text-zinc-500 mt-0.5">
                             {op.vehiculoNombre}
@@ -1089,38 +1338,42 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           </span>
                         </td>
                         <td className="py-3.5 px-2 text-right">
-                          {cuotasEsteMes.length > 0 ? (
+                          {row.cuotasEsteMesCount > 0 ? (
                             <div>
                               <span className="text-xs font-bold text-zinc-900 block">
-                                {formatARS(montoCuotaMes)}
+                                {formatARS(row.cuotaMesPropia)}
                               </span>
+                              {summary.esConsignacion &&
+                                row.cuotaMesBruta !== row.cuotaMesPropia && (
+                                  <span className="text-[9px] text-purple-700 block">
+                                    (Cta cliente: {formatARS(row.cuotaMesBruta)})
+                                  </span>
+                                )}
                               <span
-                                className={`text-[10px] font-medium ${
-                                  cuotaMesPagada ? 'text-emerald-600' : 'text-amber-600'
+                                className={`text-[10px] font-medium block ${
+                                  row.todasPagadas
+                                    ? 'text-emerald-600'
+                                    : row.algunasPagadas
+                                      ? 'text-blue-600'
+                                      : 'text-amber-600'
                                 }`}
                               >
-                                {cuotaMesPagada
+                                {row.todasPagadas
                                   ? 'Pagada'
-                                  : `Pendiente (vence ${formatDateAR(
-                                      pendientesEsteMes[0]?.fechaVencimiento
-                                    )})`}
-                              </span>
-                            </div>
-                          ) : proxima ? (
-                            <div>
-                              <span className="text-xs font-semibold text-zinc-500 block">
-                                {formatARS(proxima.monto)}
-                              </span>
-                              <span className="text-[10px] text-zinc-400">
-                                No vence este mes (próx. {formatDateAR(proxima.fechaVencimiento)})
+                                  : row.algunasPagadas
+                                    ? `Parcial (Pend. ${formatARS(row.cuotaMesPendientePropia)})`
+                                    : 'Pendiente'}
+                                {row.cuotasEsteMesCount > 1
+                                  ? ` • ${row.cuotasEsteMesCount} ctas`
+                                  : ''}
                               </span>
                             </div>
                           ) : (
                             <span className="text-xs text-zinc-400">—</span>
                           )}
-                          {montoAtrasado > 0 && (
-                            <span className="block text-[10px] font-bold text-rose-600 mt-0.5">
-                              + {formatARS(montoAtrasado)} atrasado
+                          {row.vencidasMesesAnteriores > 0 && (
+                            <span className="text-[9px] font-semibold text-rose-600 block mt-0.5">
+                              +{formatARS(row.vencidasMesesAnteriores)} venc. ant.
                             </span>
                           )}
                         </td>
@@ -1136,7 +1389,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                           <div className="flex items-center gap-1.5">
                             <span
                               className={`w-2 h-2 rounded-full ${
-                                isAtrasado ? 'bg-rose-500' : 'bg-emerald-500'
+                                row.isAtrasado ? 'bg-rose-500' : 'bg-emerald-500'
                               }`}
                             />
                             <span className="text-xs text-zinc-800">
@@ -1144,8 +1397,16 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                             </span>
                           </div>
                         </td>
-                        <td className="py-3.5 px-2 text-right font-bold text-zinc-900 text-xs sm:text-sm">
-                          {formatARS(summary.saldoPendiente)}
+                        <td className="py-3.5 px-2 text-right">
+                          <div className="font-bold text-zinc-900 text-xs sm:text-sm">
+                            {formatARS(summary.saldoPendientePropio)}
+                          </div>
+                          {summary.esConsignacion &&
+                            summary.saldoPendienteARendir > 0 && (
+                              <div className="text-[9px] text-purple-700">
+                                Cliente debe: {formatARS(summary.saldoPendiente)}
+                              </div>
+                            )}
                         </td>
                         <td className="py-3.5 pl-2 text-right">
                           <button
@@ -1159,6 +1420,56 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                     );
                   })}
                 </tbody>
+                <tfoot className="border-t-2 border-zinc-200 bg-zinc-50/80 text-xs">
+                  <tr>
+                    <td className="py-3 pr-3 font-bold text-zinc-900" colSpan={2}>
+                      Total Clientes Activos ({activeTableRows.length})
+                    </td>
+                    <td className="py-3 px-2 text-right">
+                      <div className="font-extrabold text-zinc-900">
+                        {formatARS(tablaSumCuotaMesPropia)}
+                      </div>
+                      <div className="text-[10px] text-zinc-500">
+                        Pag: {formatARS(tablaSumCuotaMesPagada)} • Pend:{' '}
+                        {formatARS(tablaSumCuotaMesPendiente)}
+                      </div>
+                    </td>
+                    <td className="py-3 px-2 text-right">
+                      <div className="font-bold text-zinc-900">
+                        {formatARS(tablaSumCobradoTotal)}
+                      </div>
+                      <div className="text-[10px] font-semibold text-emerald-600">
+                        Gan: {formatARS(tablaSumGananciaCobrada)}
+                      </div>
+                    </td>
+                    <td className="py-3 px-2 text-zinc-400">—</td>
+                    <td className="py-3 px-2 text-right font-extrabold text-amber-700">
+                      {formatARS(tablaSumSaldoPendientePropio)}
+                    </td>
+                    <td className="py-3 pl-2" />
+                  </tr>
+                  {metrics.cuotasFinalizadasMesActual > 0 && (
+                    <tr className="border-t border-zinc-200 bg-emerald-50/60">
+                      <td
+                        className="py-2 pr-3 text-[11px] font-medium text-emerald-900"
+                        colSpan={2}
+                      >
+                        + Cuotas del mes en operaciones ya canceladas (
+                        {metrics.cantidadFinalizadasMesActual})
+                      </td>
+                      <td className="py-2 px-2 text-right font-bold text-emerald-800">
+                        +{formatARS(metrics.cuotasFinalizadasMesActual)}
+                      </td>
+                      <td
+                        className="py-2 px-2 text-right text-[11px] font-bold text-zinc-900"
+                        colSpan={4}
+                      >
+                        Total Programado {metrics.mesActualLabel}:{' '}
+                        {formatARS(metrics.proyectadoMesActual)}
+                      </td>
+                    </tr>
+                  )}
+                </tfoot>
               </table>
             </div>
           )}
@@ -1167,51 +1478,154 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
 
       {/* Modal Detalle: Qué cuotas suman en el mes */}
       {showMonthDetail && (() => {
-        const cobradasMes: Array<{
+        const modalReport = computeMonthlyReport(
+          operations,
+          showMonthDetail,
+          vehicles,
+          todayISO
+        );
+
+        interface ModalItem {
           op: ClientOperation;
+          esConsignacion: boolean;
           cuotaNumero: number;
           totalCuotas: number;
-          monto: number;
+          montoBruto: number;
+          montoPropio: number;
+          montoARendir: number;
+          moraMonto: number;
           fechaVto: string;
-          fechaPago: string;
-        }> = [];
-        const pendientesMes: Array<{
-          op: ClientOperation;
-          cuotaNumero: number;
-          totalCuotas: number;
-          monto: number;
-          fechaVto: string;
-        }> = [];
+          fechaPago?: string;
+        }
+
+        const cobradasDelMes: ModalItem[] = [];
+        const cobradasOtrosMeses: ModalItem[] = [];
+        const cubiertasOtroMes: ModalItem[] = [];
+        const pendientesMes: ModalItem[] = [];
 
         for (const op of operations) {
+          const summary = getOperationSummary(op, todayISO, vehicles);
+          const esConsig = summary.esConsignacion;
           for (const c of op.cuotas) {
-            if (
-              (c.estado === 'abonada' || c.estado === 'adelantada') &&
-              c.fechaPagoReal?.startsWith(showMonthDetail)
-            ) {
-              cobradasMes.push({
-                op,
-                cuotaNumero: c.numero,
-                totalCuotas: op.cuotas.length,
-                monto: c.monto,
-                fechaVto: c.fechaVencimiento,
-                fechaPago: c.fechaPagoReal,
-              });
-            }
-            if (c.estado === 'pendiente' && c.fechaVencimiento.startsWith(showMonthDetail)) {
-              pendientesMes.push({
-                op,
-                cuotaNumero: c.numero,
-                totalCuotas: op.cuotas.length,
-                monto: c.monto,
-                fechaVto: c.fechaVencimiento,
-              });
+            const b = summary.desglosePorCuota[c.numero];
+            const montoPropio = esConsig ? b?.montoGanancia || 0 : c.monto;
+            const montoARendir = esConsig ? b?.montoARendir || 0 : 0;
+            const isPaid = c.estado === 'abonada' || c.estado === 'adelantada';
+            const pagoDate = isPaid
+              ? c.fechaPagoReal || c.fechaVencimiento
+              : undefined;
+            const mora = isPaid ? Math.max(0, c.moraMonto || 0) : 0;
+
+            const venceEnMes = c.fechaVencimiento.startsWith(showMonthDetail);
+            const pagoEnMes = Boolean(isPaid && pagoDate?.startsWith(showMonthDetail));
+
+            const item: ModalItem = {
+              op,
+              esConsignacion: esConsig,
+              cuotaNumero: c.numero,
+              totalCuotas: op.cuotas.length,
+              montoBruto: c.monto,
+              montoPropio,
+              montoARendir,
+              moraMonto: mora,
+              fechaVto: c.fechaVencimiento,
+              fechaPago: pagoDate,
+            };
+
+            if (venceEnMes && !isPaid) {
+              pendientesMes.push(item);
+            } else if (venceEnMes && pagoEnMes) {
+              cobradasDelMes.push(item);
+            } else if (venceEnMes && isPaid && !pagoEnMes) {
+              cubiertasOtroMes.push(item);
+            } else if (!venceEnMes && pagoEnMes) {
+              cobradasOtrosMeses.push(item);
             }
           }
         }
 
-        const totalCobradoModal = cobradasMes.reduce((acc, x) => acc + x.monto, 0);
-        const totalPendienteModal = pendientesMes.reduce((acc, x) => acc + x.monto, 0);
+        const modalCubiertoDelMes =
+          modalReport.cobradoDelMesEnMes + modalReport.cobradoDelMesOtroMes;
+
+        const renderRow = (
+          item: ModalItem,
+          idx: number,
+          actionLabel: string,
+          actionColor: string,
+          highlightOtroMes = false
+        ) => (
+          <div
+            key={`${item.op.id}-${item.cuotaNumero}-${idx}`}
+            className={`p-3 flex flex-wrap items-center justify-between gap-2 text-xs ${
+              highlightOtroMes ? 'bg-amber-50/40 hover:bg-amber-50' : 'bg-white hover:bg-zinc-50'
+            }`}
+          >
+            <div>
+              <div className="flex flex-wrap items-center gap-1.5 font-bold text-zinc-900">
+                <span>
+                  {item.op.clienteNombre} — Cuota {item.cuotaNumero}/{item.totalCuotas}
+                </span>
+                {item.esConsignacion && (
+                  <span className="px-1.5 py-0.5 rounded bg-purple-100 text-purple-800 text-[10px] font-semibold">
+                    Consignación
+                  </span>
+                )}
+              </div>
+              <div className="text-[11px] text-zinc-500">
+                {item.op.vehiculoNombre} • Vto: {formatDateAR(item.fechaVto)}
+                {item.fechaPago && (
+                  <>
+                    {' '}
+                    •{' '}
+                    <strong
+                      className={
+                        highlightOtroMes ? 'text-amber-700' : 'text-emerald-700'
+                      }
+                    >
+                      Pagó el: {formatDateAR(item.fechaPago)}
+                    </strong>
+                  </>
+                )}
+              </div>
+              {item.esConsignacion && (
+                <div className="text-[10px] text-purple-700 mt-0.5">
+                  Cuota cliente: {formatARS(item.montoBruto)} → A rendir dueño:{' '}
+                  {formatARS(item.montoARendir)} •{' '}
+                  <strong className="text-emerald-700">
+                    Tu ganancia: {formatARS(item.montoPropio)}
+                  </strong>
+                </div>
+              )}
+              {item.moraMonto > 0 && (
+                <div className="text-[10px] text-emerald-700 font-semibold">
+                  + Mora cobrada: {formatARS(item.moraMonto)}
+                </div>
+              )}
+            </div>
+            <div className="flex items-center gap-2.5">
+              <div className="text-right">
+                <span className="font-bold text-zinc-900 block">
+                  {formatARS(item.montoPropio)}
+                </span>
+                {item.moraMonto > 0 && (
+                  <span className="text-[10px] font-semibold text-emerald-700 block">
+                    +{formatARS(item.moraMonto)} mora
+                  </span>
+                )}
+              </div>
+              <button
+                type="button"
+                onClick={() => {
+                  setShowMonthDetail(null);
+                  onSelectOperation(item.op.id);
+                }}
+                className={`px-2.5 py-1 rounded-lg text-[11px] font-medium cursor-pointer transition-colors ${actionColor}`}
+              >
+                {actionLabel}
+              </button>
+            </div>
+          </div>
+        );
 
         return (
           <div className="fixed inset-0 z-50 bg-black/50 backdrop-blur-xs flex items-center justify-center p-4 overflow-y-auto">
@@ -1219,10 +1633,10 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               <div className="px-6 py-4 border-b border-zinc-200 flex items-center justify-between">
                 <div>
                   <h3 className="text-base font-bold text-zinc-900">
-                    Detalle exacto del mes ({showMonthDetail})
+                    Auditoría exacta del mes ({modalReport.mesLabelUpper})
                   </h3>
                   <p className="text-xs text-zinc-500">
-                    Si ves una cuota vieja sumada aquí, tocá &ldquo;Ir a corregir&rdquo; y cambiá su Fecha de Pago Real
+                    Desglose reconciliado al peso • En consignaciones solo computa tu ganancia
                   </p>
                 </div>
                 <button
@@ -1233,110 +1647,150 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 </button>
               </div>
 
-              <div className="p-6 space-y-6 max-h-[78vh] overflow-y-auto">
-                {/* Ya Cobradas */}
+              {/* Reconciliation Header Bar */}
+              <div className="px-6 py-3 bg-zinc-50 border-b border-zinc-200 grid grid-cols-1 sm:grid-cols-2 gap-3 text-[11px]">
+                <div className="rounded-xl bg-white border border-zinc-200 p-2.5">
+                  <div className="font-bold text-zinc-900 mb-0.5">
+                    Cuotas que vencen en {modalReport.mesLabelUpper}
+                  </div>
+                  <div className="text-zinc-600">
+                    Programado:{' '}
+                    <strong className="text-zinc-900">
+                      {formatARS(modalReport.totalProgramadoCuotas)}
+                    </strong>{' '}
+                    = Cubierto ({formatARS(modalCubiertoDelMes)}) + Pendiente (
+                    {formatARS(modalReport.totalPendienteCuotas)})
+                  </div>
+                </div>
+                <div className="rounded-xl bg-white border border-zinc-200 p-2.5">
+                  <div className="font-bold text-emerald-700 mb-0.5">
+                    Caja real cobrada en {modalReport.mesLabelUpper}
+                  </div>
+                  <div className="text-zinc-600">
+                    Total:{' '}
+                    <strong className="text-emerald-700">
+                      {formatARS(modalReport.totalCobradoCuotas)}
+                    </strong>{' '}
+                    = Del mes ({formatARS(modalReport.cobradoDelMesEnMes)}) + Otros meses (
+                    {formatARS(modalReport.cobradoOtrosMesesEnMes)})
+                    {modalReport.moraCobradaMes > 0
+                      ? ` + Mora (${formatARS(modalReport.moraCobradaMes)})`
+                      : ''}
+                  </div>
+                </div>
+              </div>
+
+              <div className="p-6 space-y-6 max-h-[68vh] overflow-y-auto">
+                {/* 1. Cuotas de OTROS meses pagadas en este mes (alerta visual arriba si hay!) */}
+                {cobradasOtrosMeses.length > 0 && (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <div>
+                        <h4 className="text-xs font-bold uppercase tracking-wider text-amber-700">
+                          ⚠️ Cuotas de OTROS meses cobradas con fecha de {showMonthDetail} (
+                          {cobradasOtrosMeses.length})
+                        </h4>
+                        <p className="text-[11px] text-amber-800/80">
+                          Son adelantos, pagos atrasados o cuotas históricas cuya fecha de pago quedó en este mes. Si corresponde a un mes viejo, tocá &ldquo;Ir a corregir&rdquo; y usá &ldquo;Usar vto&rdquo;.
+                        </p>
+                      </div>
+                      <span className="text-sm font-extrabold text-amber-700 shrink-0">
+                        {formatARS(modalReport.cobradoOtrosMesesEnMes)}
+                      </span>
+                    </div>
+                    <div className="divide-y divide-amber-100 border border-amber-300 rounded-xl overflow-hidden">
+                      {cobradasOtrosMeses.map((item, idx) =>
+                        renderRow(
+                          item,
+                          idx,
+                          'Ir a corregir',
+                          'bg-amber-100 hover:bg-[#DC2626] text-amber-900 hover:text-white',
+                          true
+                        )
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* 2. Cuotas que vencen este mes y se cobraron este mes */}
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-700">
-                      Cuotas imputadas como COBRADAS en {showMonthDetail} ({cobradasMes.length})
+                      ✅ Cuotas que vencen y se cobraron en {showMonthDetail} (
+                      {cobradasDelMes.length})
                     </h4>
                     <span className="text-sm font-extrabold text-emerald-700">
-                      {formatARS(totalCobradoModal)}
+                      {formatARS(modalReport.cobradoDelMesEnMes)}
                     </span>
                   </div>
-                  {cobradasMes.length === 0 ? (
-                    <p className="text-xs text-zinc-500 py-3">
-                      No hay cuotas cobradas con fecha de pago en este mes.
+                  {cobradasDelMes.length === 0 ? (
+                    <p className="text-xs text-zinc-500 py-2">
+                      No hay cuotas con vencimiento y pago en este mes.
                     </p>
                   ) : (
                     <div className="divide-y divide-zinc-100 border border-zinc-200 rounded-xl overflow-hidden">
-                      {cobradasMes.map((item, idx) => (
-                        <div
-                          key={`${item.op.id}-${item.cuotaNumero}-${idx}`}
-                          className="p-3 bg-white hover:bg-zinc-50 flex flex-wrap items-center justify-between gap-2 text-xs"
-                        >
-                          <div>
-                            <div className="font-bold text-zinc-900">
-                              {item.op.clienteNombre} — Cuota {item.cuotaNumero}/
-                              {item.totalCuotas}
-                            </div>
-                            <div className="text-[11px] text-zinc-500">
-                              {item.op.vehiculoNombre} • Vto:{' '}
-                              {formatDateAR(item.fechaVto)} •{' '}
-                              <strong className="text-emerald-700">
-                                Pagó el: {formatDateAR(item.fechaPago)}
-                              </strong>
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-2.5">
-                            <span className="font-bold text-zinc-900">
-                              {formatARS(item.monto)}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setShowMonthDetail(null);
-                                onSelectOperation(item.op.id);
-                              }}
-                              className="px-2.5 py-1 rounded-lg bg-zinc-100 hover:bg-[#DC2626] text-zinc-800 hover:text-white text-[11px] font-medium cursor-pointer transition-colors"
-                            >
-                              Ir a corregir
-                            </button>
-                          </div>
-                        </div>
-                      ))}
+                      {cobradasDelMes.map((item, idx) =>
+                        renderRow(
+                          item,
+                          idx,
+                          'Ver / editar',
+                          'bg-zinc-100 hover:bg-[#DC2626] text-zinc-800 hover:text-white'
+                        )
+                      )}
                     </div>
                   )}
                 </div>
 
-                {/* Pendientes */}
+                {/* 3. Cuotas que vencen este mes pero se pagaron en otro mes */}
+                {cubiertasOtroMes.length > 0 && (
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between">
+                      <h4 className="text-xs font-bold uppercase tracking-wider text-blue-700">
+                        ✨ Cuotas de {showMonthDetail} ya abonadas en otro mes (
+                        {cubiertasOtroMes.length})
+                      </h4>
+                      <span className="text-sm font-extrabold text-blue-700">
+                        {formatARS(modalReport.cobradoDelMesOtroMes)}
+                      </span>
+                    </div>
+                    <div className="divide-y divide-zinc-100 border border-blue-200 rounded-xl overflow-hidden">
+                      {cubiertasOtroMes.map((item, idx) =>
+                        renderRow(
+                          item,
+                          idx,
+                          'Ver ficha',
+                          'bg-blue-50 hover:bg-blue-600 text-blue-800 hover:text-white'
+                        )
+                      )}
+                    </div>
+                  </div>
+                )}
+
+                {/* 4. Pendientes */}
                 <div className="space-y-2.5">
                   <div className="flex items-center justify-between">
                     <h4 className="text-xs font-bold uppercase tracking-wider text-amber-700">
-                      Cuotas PENDIENTES que vencen en {showMonthDetail} ({pendientesMes.length})
+                      ⏳ Cuotas PENDIENTES que vencen en {showMonthDetail} (
+                      {pendientesMes.length})
                     </h4>
                     <span className="text-sm font-extrabold text-amber-600">
-                      {formatARS(totalPendienteModal)}
+                      {formatARS(modalReport.totalPendienteCuotas)}
                     </span>
                   </div>
                   {pendientesMes.length === 0 ? (
-                    <p className="text-xs text-zinc-500 py-3">
+                    <p className="text-xs text-zinc-500 py-2">
                       No hay cuotas pendientes que venzan en este mes.
                     </p>
                   ) : (
                     <div className="divide-y divide-zinc-100 border border-zinc-200 rounded-xl overflow-hidden">
-                      {pendientesMes.map((item, idx) => (
-                        <div
-                          key={`${item.op.id}-p-${item.cuotaNumero}-${idx}`}
-                          className="p-3 bg-white hover:bg-zinc-50 flex flex-wrap items-center justify-between gap-2 text-xs"
-                        >
-                          <div>
-                            <div className="font-bold text-zinc-900">
-                              {item.op.clienteNombre} — Cuota {item.cuotaNumero}/
-                              {item.totalCuotas}
-                            </div>
-                            <div className="text-[11px] text-zinc-500">
-                              {item.op.vehiculoNombre} • Vence:{' '}
-                              {formatDateAR(item.fechaVto)}
-                            </div>
-                          </div>
-                          <div className="flex items-center gap-2.5">
-                            <span className="font-bold text-amber-700">
-                              {formatARS(item.monto)}
-                            </span>
-                            <button
-                              type="button"
-                              onClick={() => {
-                                setShowMonthDetail(null);
-                                onSelectOperation(item.op.id);
-                              }}
-                              className="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white text-[11px] font-medium cursor-pointer transition-colors"
-                            >
-                              Ir a cobrar
-                            </button>
-                          </div>
-                        </div>
-                      ))}
+                      {pendientesMes.map((item, idx) =>
+                        renderRow(
+                          item,
+                          idx,
+                          'Ir a cobrar',
+                          'bg-emerald-600 hover:bg-emerald-500 text-white'
+                        )
+                      )}
                     </div>
                   )}
                 </div>

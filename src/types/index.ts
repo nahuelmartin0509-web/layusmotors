@@ -85,11 +85,15 @@ export interface TradeInPermuta {
 
 export type InstallmentCapitalType = 'recuperacion' | 'mixta' | 'ganancia';
 
+export type ConsignmentProfitMode = 'proporcional' | 'primero_dueno';
+
 export interface InstallmentBreakdown {
   tipo: InstallmentCapitalType;
-  montoRecuperacion: number;
-  montoGanancia: number;
+  montoRecuperacion: number; // Capital propio recuperado
+  montoARendir: number; // En consignación: monto a rendir al dueño (no es capital propio)
+  montoGanancia: number; // Ganancia neta de Layus Motors
   capitalRestanteDespues: number;
+  esConsignacion?: boolean;
 }
 
 export interface ClientOperation {
@@ -104,8 +108,11 @@ export interface ClientOperation {
   // Unidad vinculada
   vehiculoId: string;
   vehiculoNombre: string;
-  vehiculoCosto: number; // Costo total (compra + gastos/papeles)
+  vehiculoCosto: number; // Costo total (compra + gastos/papeles) o monto a rendir al dueño si es consignación
   vehiculoPrecioContado: number;
+  esConsignacion?: boolean; // true si la unidad financiada es de tercero (consignación)
+  modoConsignacion?: ConsignmentProfitMode; // cómo se distribuye la ganancia en cuotas
+  gananciaConsignacion?: number; // ganancia pactada estimada en consignación
 
   // Estructura financiera
   fechaVenta: string; // YYYY-MM-DD
@@ -154,7 +161,8 @@ export interface CashSale {
   fechaVenta: string; // YYYY-MM-DD
   vehiculoId: string; // 'manual' o ID de vehículo del catálogo
   vehiculoNombre: string;
-  costoInversion: number;
+  esConsignacion?: boolean; // true si la unidad vendida es en consignación (no suma a capital propio)
+  costoInversion: number; // Costo propio o monto a rendir al dueño si es consignación
   precioVenta: number;
   gananciaNeta: number;
   roiPorcentaje: number;
