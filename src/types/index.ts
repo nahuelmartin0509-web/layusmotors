@@ -23,6 +23,7 @@ export interface Vehicle {
   gananciaConsignacion?: number; // Ganancia estimada manual cuando está en consignación
   anio: number;
   kilometraje?: string;
+  cantidad?: number; // Stock disponible de esta misma unidad (por defecto 1)
   detalles: string;
   fotos: string[]; // Base64 compressed or local asset URLs
   costo: number; // Inversión / costo (o costo de venta en consignación)

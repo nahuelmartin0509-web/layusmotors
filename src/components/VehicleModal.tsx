@@ -35,6 +35,9 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({
   );
   const [anio, setAnio] = useState<number>(vehicle?.anio || new Date().getFullYear());
   const [kilometraje, setKilometraje] = useState(vehicle?.kilometraje || '');
+  const [cantidad, setCantidad] = useState<number>(
+    Math.max(1, vehicle?.cantidad || 1)
+  );
   const [detalles, setDetalles] = useState(vehicle?.detalles || '');
   const [costo, setCosto] = useState<string>(vehicle ? String(vehicle.costo) : '');
   const [gananciaManual, setGananciaManual] = useState<string>(
@@ -131,6 +134,7 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({
           : {}),
         anio: Number(anio) || new Date().getFullYear(),
         kilometraje: kilometraje.trim(),
+        cantidad: Math.max(1, Number(cantidad) || 1),
         detalles: detalles.trim(),
         fotos,
         costo: costoNum,
@@ -314,7 +318,7 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({
               />
             </div>
 
-            <div className="grid grid-cols-2 gap-3">
+            <div className="grid grid-cols-3 gap-2.5">
               <div>
                 <label className="block text-xs font-medium text-zinc-600 mb-1.5">
                   Año
@@ -323,7 +327,7 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({
                   type="number"
                   value={anio}
                   onChange={(e) => setAnio(Number(e.target.value))}
-                  className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3.5 py-2.5 text-sm text-zinc-900 focus:outline-none focus:border-[#DC2626] focus:bg-white"
+                  className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3 py-2.5 text-sm text-zinc-900 focus:outline-none focus:border-[#DC2626] focus:bg-white"
                 />
               </div>
               <div>
@@ -335,7 +339,21 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({
                   value={kilometraje}
                   onChange={(e) => setKilometraje(e.target.value)}
                   placeholder="Ej: 6.000 km"
-                  className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3.5 py-2.5 text-sm text-zinc-900 focus:outline-none focus:border-[#DC2626] focus:bg-white"
+                  className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3 py-2.5 text-sm text-zinc-900 focus:outline-none focus:border-[#DC2626] focus:bg-white"
+                />
+              </div>
+              <div>
+                <label className="block text-xs font-medium text-zinc-600 mb-1.5">
+                  Stock (Cant.)
+                </label>
+                <input
+                  type="number"
+                  min={1}
+                  value={cantidad}
+                  onChange={(e) =>
+                    setCantidad(Math.max(1, Number(e.target.value) || 1))
+                  }
+                  className="w-full bg-zinc-50 border border-zinc-200 rounded-xl px-3 py-2.5 text-sm font-bold text-zinc-900 focus:outline-none focus:border-[#DC2626] focus:bg-white"
                 />
               </div>
             </div>
@@ -477,15 +495,27 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({
           </div>
 
           {/* Margen calculado en vivo */}
-          <div className="rounded-xl bg-zinc-50 border border-zinc-200 px-4 py-3 flex items-center justify-between text-xs">
-            <span className="text-zinc-600">Ganancia estimada de contado:</span>
-            <span
-              className={`font-bold text-sm ${
-                gananciaEstimada >= 0 ? 'text-emerald-600' : 'text-rose-600'
-              }`}
-            >
-              {formatARS(gananciaEstimada)}
-            </span>
+          <div className="rounded-xl bg-zinc-50 border border-zinc-200 px-4 py-3 space-y-1 text-xs">
+            <div className="flex items-center justify-between">
+              <span className="text-zinc-600">Ganancia estimada de contado (por unidad):</span>
+              <span
+                className={`font-bold text-sm ${
+                  gananciaEstimada >= 0 ? 'text-emerald-600' : 'text-rose-600'
+                }`}
+              >
+                {formatARS(gananciaEstimada)}
+              </span>
+            </div>
+            {modalidad === 'propio' && cantidad > 1 && (
+              <div className="flex items-center justify-between pt-1 border-t border-zinc-200 text-[11px]">
+                <span className="text-zinc-500">
+                  Inversión total en stock ({cantidad} × {formatARS(costoNum)}):
+                </span>
+                <span className="font-bold text-zinc-900">
+                  {formatARS(costoNum * cantidad)}
+                </span>
+              </div>
+            )}
           </div>
 
           <div>
@@ -517,9 +547,8 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({
                 <button
                   key={opt.id}
                   type="button"
-                  disabled={vehicle?.estado === 'vendido' && opt.id !== 'vendido'}
                   onClick={() => setEstado(opt.id)}
-                  className={`py-2 px-3 rounded-xl border text-xs font-medium transition-all cursor-pointer disabled:opacity-40 ${
+                  className={`py-2 px-3 rounded-xl border text-xs font-medium transition-all cursor-pointer ${
                     estado === opt.id
                       ? opt.active
                       : 'border-zinc-200 bg-zinc-50 text-zinc-600 hover:text-zinc-900'
@@ -529,6 +558,11 @@ export const VehicleModal: React.FC<VehicleModalProps> = ({
                 </button>
               ))}
             </div>
+            {vehicle?.estado === 'vendido' && estado !== 'vendido' && (
+              <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5 mt-2">
+                Al volver esta unidad a <strong>{estado === 'disponible' ? 'Disponible' : 'Señado'}</strong>, se desvinculará del estado vendido y volverá a sumar en tu Stock Físico (la financiación del cliente NO se borra).
+              </p>
+            )}
           </div>
 
           {/* Datos de Seña / Reserva */}

@@ -152,16 +152,27 @@ export function App() {
 
     await saveOperation(opToSave);
 
-    // Lock / mark catalog vehicle as Vendido / Financiado
+    // Lock / mark catalog vehicle as Vendido / Financiado (o descontar 1 si tiene cantidad > 1)
     const catalogVehicle = vehicles.find((v) => v.id === op.vehiculoId);
     if (catalogVehicle) {
-      await saveVehicle({
-        ...catalogVehicle,
-        estado: 'vendido',
-        operacionId: op.id,
-        clienteId: op.id,
-        reserva: undefined,
-      });
+      const stockActual = Math.max(1, catalogVehicle.cantidad || 1);
+      if (stockActual > 1) {
+        await saveVehicle({
+          ...catalogVehicle,
+          cantidad: stockActual - 1,
+          estado: 'disponible',
+          reserva: undefined,
+        });
+      } else {
+        await saveVehicle({
+          ...catalogVehicle,
+          cantidad: 1,
+          estado: 'vendido',
+          operacionId: op.id,
+          clienteId: op.id,
+          reserva: undefined,
+        });
+      }
     }
 
     // If trade-ins (Permutas) were checked to be added to stock, create them as Disponible
@@ -372,15 +383,26 @@ export function App() {
     };
     await saveCashSale(finalSale);
 
-    // Mark catalog vehicle as vendido if linked
+    // Mark catalog vehicle as vendido if linked (o descontar 1 si tiene cantidad > 1)
     const catalogVehicle = vehicles.find((v) => v.id === sale.vehiculoId);
     if (catalogVehicle) {
-      await saveVehicle({
-        ...catalogVehicle,
-        estado: 'vendido',
-        operacionId: sale.id,
-        reserva: undefined,
-      });
+      const stockActual = Math.max(1, catalogVehicle.cantidad || 1);
+      if (stockActual > 1) {
+        await saveVehicle({
+          ...catalogVehicle,
+          cantidad: stockActual - 1,
+          estado: 'disponible',
+          reserva: undefined,
+        });
+      } else {
+        await saveVehicle({
+          ...catalogVehicle,
+          cantidad: 1,
+          estado: 'vendido',
+          operacionId: sale.id,
+          reserva: undefined,
+        });
+      }
     }
 
     // Add trade-in vehicle to stock if checked

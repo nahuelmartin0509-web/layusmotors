@@ -557,8 +557,8 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
               {formatARS(metrics.stockFisicoPropio)}
             </div>
             <p className="text-xs text-zinc-500 mt-1">
-              Invertido en <strong>{metrics.stockFisicoItems.length}</strong>{' '}
-              {metrics.stockFisicoItems.length === 1
+              Invertido en <strong>{metrics.stockFisicoUnidadesTotal}</strong>{' '}
+              {metrics.stockFisicoUnidadesTotal === 1
                 ? 'unidad propia'
                 : 'unidades propias'}{' '}
               en el local (a costo, sin ganancia ni consignaciones)
@@ -570,7 +570,7 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
             className="mt-4 w-full py-1.5 px-2.5 rounded-lg bg-zinc-50 hover:bg-zinc-100 border border-zinc-200 text-[11px] font-semibold text-zinc-700 flex items-center justify-center gap-1.5 transition-colors cursor-pointer"
           >
             <Eye className="w-3.5 h-3.5 text-zinc-700" />
-            Ver listado del stock físico ({metrics.stockFisicoItems.length})
+            Ver listado del stock físico ({metrics.stockFisicoUnidadesTotal} u.)
           </button>
         </div>
 
@@ -1538,38 +1538,53 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                   <tr className="border-b border-zinc-200 text-zinc-500 uppercase text-[10px]">
                     <th className="pb-2">Unidad</th>
                     <th className="pb-2">Estado</th>
-                    <th className="pb-2 text-right">Costo Invertido</th>
+                    <th className="pb-2 text-center">Cant.</th>
+                    <th className="pb-2 text-right">Costo Unit.</th>
+                    <th className="pb-2 text-right">Subtotal</th>
                   </tr>
                 </thead>
                 <tbody className="divide-y divide-zinc-100">
-                  {metrics.stockFisicoItems.map((v) => (
-                    <tr key={v.id}>
-                      <td className="py-2.5 font-semibold text-zinc-900">
-                        {v.nombre} {v.anio ? `(${v.anio})` : ''}
-                      </td>
-                      <td className="py-2.5">
-                        <span
-                          className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
-                            v.estado === 'senado'
-                              ? 'bg-amber-50 text-amber-700 border border-amber-200'
-                              : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
-                          }`}
-                        >
-                          {v.estado === 'senado' ? 'Señado' : 'Disponible'}
-                        </span>
-                      </td>
-                      <td className="py-2.5 text-right font-bold text-zinc-900">
-                        {formatARS(v.costo || 0)}
-                      </td>
-                    </tr>
-                  ))}
+                  {metrics.stockFisicoItems.map((v) => {
+                    const qty = Math.max(1, v.cantidad || 1);
+                    const sub = (v.costo || 0) * qty;
+                    return (
+                      <tr key={v.id}>
+                        <td className="py-2.5 font-semibold text-zinc-900">
+                          {v.nombre} {v.anio ? `(${v.anio})` : ''}
+                        </td>
+                        <td className="py-2.5">
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-semibold ${
+                              v.estado === 'senado'
+                                ? 'bg-amber-50 text-amber-700 border border-amber-200'
+                                : 'bg-emerald-50 text-emerald-700 border border-emerald-200'
+                            }`}
+                          >
+                            {v.estado === 'senado' ? 'Señado' : 'Disponible'}
+                          </span>
+                        </td>
+                        <td className="py-2.5 text-center font-bold text-zinc-800">
+                          {qty}
+                        </td>
+                        <td className="py-2.5 text-right text-zinc-600">
+                          {formatARS(v.costo || 0)}
+                        </td>
+                        <td className="py-2.5 text-right font-bold text-zinc-900">
+                          {formatARS(sub)}
+                        </td>
+                      </tr>
+                    );
+                  })}
                 </tbody>
                 <tfoot className="border-t-2 border-zinc-200 bg-zinc-50">
                   <tr>
                     <td className="py-3 font-bold text-zinc-900" colSpan={2}>
-                      TOTAL STOCK FÍSICO PROPIO ({metrics.stockFisicoItems.length}{' '}
-                      unidades)
+                      TOTAL STOCK FÍSICO PROPIO
                     </td>
+                    <td className="py-3 text-center font-extrabold text-zinc-900">
+                      {metrics.stockFisicoUnidadesTotal}
+                    </td>
+                    <td />
                     <td className="py-3 text-right text-sm font-extrabold text-zinc-900">
                       {formatARS(metrics.stockFisicoPropio)}
                     </td>

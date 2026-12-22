@@ -376,6 +376,11 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                           Consignación
                         </span>
                       )}
+                      {v.estado !== 'vendido' && (v.cantidad || 1) > 1 && (
+                        <span className="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-bold bg-zinc-900 text-white shadow-sm">
+                          Stock: {v.cantidad} u.
+                        </span>
+                      )}
                     </div>
                     <div className="absolute top-3 right-3 px-2 py-0.5 rounded-md bg-white/90 backdrop-blur-md text-[11px] font-semibold text-zinc-900 border border-zinc-200 shadow-xs">
                       {v.anio}
@@ -413,7 +418,12 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                             ? 'Costo en Consignación:'
                             : 'Costo / Inversión:'}
                         </span>
-                        <span className="text-zinc-700">{formatARS(v.costo)}</span>
+                        <span className="text-zinc-700">
+                          {formatARS(v.costo)}
+                          {v.estado !== 'vendido' && (v.cantidad || 1) > 1
+                            ? ` × ${v.cantidad} = ${formatARS(v.costo * (v.cantidad || 1))}`
+                            : ''}
+                        </span>
                       </div>
                       <div className="flex items-center justify-between pt-1.5 border-t border-zinc-200">
                         <span className="text-zinc-500">
@@ -536,9 +546,24 @@ export const CatalogView: React.FC<CatalogViewProps> = ({
                           setModalState({ open: true, vehicle: v, mode: 'edit' })
                         }
                         className="p-2 rounded-xl bg-zinc-100 hover:bg-zinc-200 border border-zinc-200 text-zinc-600 hover:text-zinc-900 transition-colors cursor-pointer"
-                        title="Editar unidad"
+                        title="Editar unidad o cambiar estado"
                       >
                         <Edit3 className="w-3.5 h-3.5" />
+                      </button>
+                      <button
+                        onClick={() => {
+                          if (
+                            confirm(
+                              `¿Eliminar "${v.nombre}" del catálogo? (La operación del cliente en Financiación NO se borra.)`
+                            )
+                          ) {
+                            onDeleteVehicle(v.id);
+                          }
+                        }}
+                        className="p-2 rounded-xl bg-zinc-50 hover:bg-rose-50 border border-zinc-200 hover:border-rose-200 text-zinc-500 hover:text-rose-600 transition-colors cursor-pointer"
+                        title="Eliminar unidad del catálogo"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
                       </button>
                     </div>
                   )}

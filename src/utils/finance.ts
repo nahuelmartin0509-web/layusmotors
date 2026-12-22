@@ -551,6 +551,7 @@ export interface DashboardMetrics {
   mesActualLabel: string;
   // Stock Físico en el Local (SOLO propio, disponible/señado, a costo sin ganancia)
   stockFisicoPropio: number;
+  stockFisicoUnidadesTotal: number;
   stockFisicoItems: Vehicle[];
   // Patrimonio / Capital Total sin efectivo = Stock Físico + Financiaciones Pendientes (vehículos)
   capitalTotalSinEfectivo: number;
@@ -1108,12 +1109,16 @@ export function computeDashboardMetrics(
   const gananciaUnificadaHistorico =
     gananciaContadoHistorico + gananciaFinanciacionCobradaHistorico;
 
-  // Stock Físico en el Local (SOLO propio, disponible o señado, a costo sin ganancia)
+  // Stock Físico en el Local (SOLO propio, disponible o señado, a costo × cantidad sin ganancia)
   const stockFisicoItems = vehicles.filter(
     (v) => v.estado !== 'vendido' && !isVehicleConsignacion(v)
   );
+  const stockFisicoUnidadesTotal = stockFisicoItems.reduce(
+    (acc, v) => acc + Math.max(1, v.cantidad || 1),
+    0
+  );
   const stockFisicoPropio = stockFisicoItems.reduce(
-    (acc, v) => acc + Math.max(0, v.costo || 0),
+    (acc, v) => acc + Math.max(0, v.costo || 0) * Math.max(1, v.cantidad || 1),
     0
   );
   const inversionTotalACosto = inversionTotalGlobal + stockFisicoPropio;
@@ -1128,6 +1133,7 @@ export function computeDashboardMetrics(
   return {
     mesActualLabel,
     stockFisicoPropio,
+    stockFisicoUnidadesTotal,
     stockFisicoItems,
     capitalTotalSinEfectivo,
     balanceFinanciadosActivos,
