@@ -4,6 +4,7 @@ import {
   Bike,
   Banknote,
   Users,
+  HandCoins,
   Calculator,
   LogOut,
   RotateCcw,
@@ -27,6 +28,7 @@ const NAV_ITEMS: Array<{ id: AppTab; label: string; icon: React.ElementType }> =
   { id: 'catalogo', label: 'Catálogo', icon: Bike },
   { id: 'contado', label: 'Contado', icon: Banknote },
   { id: 'clientes', label: 'Clientes', icon: Users },
+  { id: 'prestamos', label: 'Préstamos', icon: HandCoins },
   { id: 'cotizador', label: 'Cotizador', icon: Calculator },
 ];
 
@@ -74,7 +76,7 @@ export const Layout: React.FC<LayoutProps> = ({
                 <button
                   key={item.id}
                   onClick={() => onTabChange(item.id)}
-                  className={`relative flex items-center gap-2 px-4 py-2 rounded-lg text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
+                  className={`relative flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium transition-all cursor-pointer whitespace-nowrap ${
                     isActive
                       ? 'bg-[#DC2626] text-white shadow-sm shadow-[#DC2626]/25'
                       : 'text-zinc-400 hover:text-white hover:bg-zinc-800/70'
@@ -161,7 +163,7 @@ export const Layout: React.FC<LayoutProps> = ({
             <button
               key={item.id}
               onClick={() => onTabChange(item.id)}
-              className={`relative flex flex-col items-center gap-1 px-3 py-1.5 rounded-xl text-[11px] font-medium transition-colors cursor-pointer ${
+              className={`relative flex flex-col items-center gap-1 px-1.5 py-1.5 rounded-xl text-[10px] font-medium transition-colors cursor-pointer ${
                 isActive ? 'text-[#DC2626]' : 'text-zinc-500'
               }`}
             >

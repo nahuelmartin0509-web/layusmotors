@@ -87,6 +87,8 @@ export type InstallmentCapitalType = 'recuperacion' | 'mixta' | 'ganancia';
 
 export type ConsignmentProfitMode = 'proporcional' | 'primero_dueno';
 
+export type OperationType = 'vehiculo' | 'prestamo';
+
 export interface InstallmentBreakdown {
   tipo: InstallmentCapitalType;
   montoRecuperacion: number; // Capital propio recuperado
@@ -98,6 +100,8 @@ export interface InstallmentBreakdown {
 
 export interface ClientOperation {
   id: string;
+  // Tipo de operación (por defecto 'vehiculo' para compatibilidad con docs previos)
+  tipoOperacion?: OperationType;
   // Datos del cliente
   clienteNombre: string;
   clienteDni: string;
@@ -179,4 +183,10 @@ export interface CashSale {
   updatedAt: string;
 }
 
-export type AppTab = 'dashboard' | 'catalogo' | 'contado' | 'clientes' | 'cotizador';
+export type AppTab =
+  | 'dashboard'
+  | 'catalogo'
+  | 'contado'
+  | 'clientes'
+  | 'prestamos'
+  | 'cotizador';

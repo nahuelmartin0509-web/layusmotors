@@ -25,13 +25,18 @@ import {
   PaymentReceipt,
   Vehicle,
 } from './types';
-import { computeDashboardMetrics, getOperationSummary } from './utils/finance';
+import {
+  computeDashboardMetrics,
+  getOperationSummary,
+  isLoanOperation,
+} from './utils/finance';
 import { LoginScreen } from './components/LoginScreen';
 import { Layout } from './components/Layout';
 import { DashboardView } from './components/DashboardView';
 import { CatalogView } from './components/CatalogView';
 import { CashSalesView } from './components/CashSalesView';
 import { ClientsView } from './components/ClientsView';
+import { LoansView } from './components/LoansView';
 import { QuoterView } from './components/QuoterView';
 import { PrefillSaleData } from './components/NewOperationModal';
 import { PublicCatalogView } from './components/PublicCatalogView';
@@ -63,6 +68,7 @@ export function App() {
   const [selectedOperationId, setSelectedOperationId] = useState<string | null>(
     'op-perez-fabricio'
   );
+  const [selectedLoanId, setSelectedLoanId] = useState<string | null>(null);
   const [quoteVehicle, setQuoteVehicle] = useState<Vehicle | null>(null);
   const [prefillSale, setPrefillSale] = useState<PrefillSaleData | null>(null);
 
@@ -458,8 +464,14 @@ export function App() {
           vehicles={vehicles}
           cashSales={cashSales}
           onSelectOperation={(opId) => {
-            setSelectedOperationId(opId);
-            setActiveTab('clientes');
+            const target = operations.find((o) => o.id === opId);
+            if (isLoanOperation(target)) {
+              setSelectedLoanId(opId);
+              setActiveTab('prestamos');
+            } else {
+              setSelectedOperationId(opId);
+              setActiveTab('clientes');
+            }
           }}
           onNavigateTab={(tab) => setActiveTab(tab)}
         />
@@ -506,6 +518,20 @@ export function App() {
           onApprovePayment={handleApprovePayment}
           onUpdateNotes={handleUpdateNotes}
           onUpdateCost={handleUpdateCost}
+          onUpdateOperation={handleEditOperation}
+          onDeleteOperation={handleDeleteOperation}
+        />
+      )}
+
+      {activeTab === 'prestamos' && (
+        <LoansView
+          allOperations={operations}
+          selectedLoanId={selectedLoanId}
+          onSelectLoan={setSelectedLoanId}
+          onCreateLoan={async (op) => {
+            await handleCreateOperation(op, false, 'Efectivo');
+          }}
+          onApprovePayment={handleApprovePayment}
           onUpdateOperation={handleEditOperation}
           onDeleteOperation={handleDeleteOperation}
         />

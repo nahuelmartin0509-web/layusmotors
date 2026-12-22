@@ -9,6 +9,10 @@ import {
 } from '../types';
 import { diffDaysISO, getTodayISO } from './formatters';
 
+export function isLoanOperation(op?: ClientOperation | null): boolean {
+  return Boolean(op && op.tipoOperacion === 'prestamo');
+}
+
 export function isVehicleConsignacion(vehicle?: Vehicle | null): boolean {
   return Boolean(
     vehicle && (vehicle.esConsignacion || vehicle.modalidad === 'consignacion')
@@ -19,6 +23,7 @@ export function isOperationConsignacion(
   op: ClientOperation,
   vehicles: Vehicle[] = []
 ): boolean {
+  if (isLoanOperation(op)) return false;
   if (op.esConsignacion !== undefined) {
     return Boolean(op.esConsignacion);
   }
@@ -38,12 +43,13 @@ export function isCashSaleConsignacion(
 }
 
 export interface OperationSummary {
+  esPrestamo: boolean;
   esConsignacion: boolean;
   modoConsignacion: ConsignmentProfitMode;
   cuotasTotales: number;
   cuotasAbonadas: number;
   montoAbonadoCuotas: number;
-  saldoPendiente: number; // Saldo total que adeuda el comprador
+  saldoPendiente: number; // Saldo total que adeuda el comprador/prestatario
   saldoPendientePropio: number; // Saldo pendiente que corresponde a Layus Motors (en consignación = solo ganancia pendiente)
   saldoPendienteARendir: number; // En consignación: saldo pendiente a rendir al propietario
   proximoVencimiento: string | null;
@@ -54,9 +60,9 @@ export interface OperationSummary {
   gananciaContadoEstimada: number;
   gananciaFinanciadaTotal: number;
   // Recuperación de capital propio vs. rendición de consignación
-  costoTotal: number; // Costo propio o monto total a rendir al propietario si es consignación
-  inversionPropia: number; // 0 si es consignación; costoTotal si es unidad propia
-  totalIngresadoReal: number; // Total dinero entregado por el comprador (incluye mora)
+  costoTotal: number; // Costo propio, capital prestado o monto a rendir al dueño si es consignación
+  inversionPropia: number; // 0 si es consignación; costoTotal si es unidad propia o préstamo
+  totalIngresadoReal: number; // Total dinero entregado por el cliente (incluye mora)
   totalMoraCobrada: number;
   capitalRecuperadoReal: number; // Solo capital propio recuperado (0 si es consignación)
   capitalFaltanteReal: number; // Solo capital propio faltante (0 si es consignación)
@@ -72,8 +78,9 @@ export interface OperationSummary {
 
 /**
  * Calcula el desglose cronológico de cada cuota entre:
- * - Unidad propia: Recuperación de Capital Propio, Cuota Mixta (Punto de Equilibrio) y Ganancia Neta.
+ * - Unidad propia / Préstamo: Recuperación de Capital Propio, Cuota Mixta (Punto de Equilibrio) y Ganancia Neta.
  * - Consignación: Monto a Rendir al Propietario (montoARendir, NO suma a capital propio) y Ganancia Neta de Layus Motors.
+ *   Por defecto en consignación usa 'primero_dueno' (las primeras cuotas cubren al propietario y las últimas son ganancia neta).
  */
 export function computeInstallmentBreakdowns(
   costoTotal: number,
@@ -88,7 +95,7 @@ export function computeInstallmentBreakdowns(
   const safeEntrega = Math.max(0, entregaInicial || 0);
   const esConsignacion = Boolean(options?.esConsignacion);
   const modoConsignacion: ConsignmentProfitMode =
-    options?.modoConsignacion || 'proporcional';
+    options?.modoConsignacion || 'primero_dueno';
 
   const sorted = [...cuotas].sort((a, b) => a.numero - b.numero);
   const result: Record<number, InstallmentBreakdown> = {};
@@ -178,7 +185,7 @@ export function computeInstallmentBreakdowns(
     return result;
   }
 
-  // Modo Consignación Proporcional (por defecto): reparte la ganancia y el monto a rendir en cada cuota sin error de redondeo
+  // Modo Consignación Proporcional: reparte ganancia y monto a rendir en cada cuota sin error de redondeo
   const totalCuotasMonto = sorted.reduce(
     (acc, c) => acc + Math.max(0, c.monto || 0),
     0
@@ -257,9 +264,10 @@ export function getOperationSummary(
   today: string = getTodayISO(),
   vehicles: Vehicle[] = []
 ): OperationSummary {
-  const esConsignacion = isOperationConsignacion(op, vehicles);
+  const esPrestamo = isLoanOperation(op);
+  const esConsignacion = !esPrestamo && isOperationConsignacion(op, vehicles);
   const modoConsignacion: ConsignmentProfitMode =
-    op.modoConsignacion || 'proporcional';
+    op.modoConsignacion || 'primero_dueno';
   const costoTotal = Math.max(0, op.vehiculoCosto || 0);
   const entregaInicial = Math.max(0, op.entregaInicial || 0);
   const cuotasTotales = op.cuotas.length;
@@ -350,6 +358,7 @@ export function getOperationSummary(
         : 0;
 
     return {
+      esPrestamo,
       esConsignacion: false,
       modoConsignacion,
       cuotasTotales,
@@ -415,6 +424,7 @@ export function getOperationSummary(
     gananciaEntregaInicial + gananciaCuotasPagadas + totalMoraCobrada;
 
   return {
+    esPrestamo: false,
     esConsignacion: true,
     modoConsignacion,
     cuotasTotales,
@@ -447,21 +457,57 @@ export function getOperationSummary(
   };
 }
 
+export interface FinancedBalanceRow {
+  operationId: string;
+  clienteNombre: string;
+  vehiculoNombre: string;
+  esConsignacion: boolean;
+  activo: boolean;
+  costoVehiculo: number; // Propio: vehiculoCosto | Consig: 0
+  dineroYaIngresado: number; // Propio: totalIngresadoReal | Consig: gananciaRealCobrada
+  dineroPendiente: number; // Propio: saldoPendiente | Consig: saldoPendientePropio
+  totalVentaProyectado: number; // = dineroYaIngresado + dineroPendiente
+  gananciaTotalProyectada: number; // = totalVentaProyectado - costoVehiculo
+}
+
+export interface FinancedBalanceSummary {
+  cantidad: number;
+  costoTotalVehiculos: number;
+  dineroYaIngresado: number;
+  dineroPendienteCobro: number;
+  totalVentaProyectado: number; // === dineroYaIngresado + dineroPendienteCobro
+  gananciaTotalProyectada: number; // === totalVentaProyectado - costoTotalVehiculos
+  rows: FinancedBalanceRow[];
+}
+
+export interface LoansSummaryMetrics {
+  cantidadActivos: number;
+  cantidadTotal: number;
+  capitalPrestadoActivo: number;
+  totalIngresadoActivo: number;
+  pendienteCobroActivo: number;
+  interesProyectadoActivo: number;
+  cobradoMesActual: number;
+  recuperacionMesActual: number;
+  interesCobradoMesActual: number;
+  pendienteMesActual: number;
+  activos: Array<{ op: ClientOperation; summary: OperationSummary }>;
+}
+
 export interface MonthlyClientDetail {
   operationId: string;
   clienteNombre: string;
   vehiculoNombre: string;
   esConsignacion: boolean;
-  programadoMes: number; // Parte Layus Motors de cuotas que vencen en YYYY-MM
-  pendienteMes: number; // Parte Layus Motors pendiente de cuotas que vencen en YYYY-MM
-  cobradoDelMes: number; // Parte Layus Motors de cuotas que vencen en YYYY-MM y se cobraron en YYYY-MM
-  cobradoOtrosMeses: number; // Parte Layus Motors de cuotas de otros meses cobradas en YYYY-MM
-  cobradoTotalMes: number; // cobradoDelMes + cobradoOtrosMeses + moraMes
-  gananciaPrevistaMes: number; // Ganancia de cuotas que vencen en YYYY-MM
-  gananciaCobradaMes: number; // Ganancia efectivamente cobrada en YYYY-MM (incl. otros meses + mora)
-  aRendirMesProyectado: number; // Consignación a rendir de cuotas que vencen en YYYY-MM
-  aRendirMesCobrado: number; // Consignación a rendir cobrada en YYYY-MM
-  // Alias compatibles con versiones previas
+  programadoMes: number;
+  pendienteMes: number;
+  cobradoDelMes: number;
+  cobradoOtrosMeses: number;
+  cobradoTotalMes: number;
+  gananciaPrevistaMes: number;
+  gananciaCobradaMes: number;
+  aRendirMesProyectado: number;
+  aRendirMesCobrado: number;
   gananciaMes: number;
   cobradoMes: number;
 }
@@ -484,6 +530,11 @@ export interface MonthlyReportData {
   cobradoGananciaMes: number;
   recuperacionPrevistaMes: number;
   gananciaPrevistaMes: number;
+  // Ventas de Contado del mismo mes seleccionado
+  gananciaContadoMes: number;
+  cantidadVentasContadoMes: number;
+  // Identidad 5: gananciaTotalMes === cobradoGananciaMes + gananciaContadoMes
+  gananciaTotalMes: number;
   // Consignaciones (separado, NO suma a capital propio ni recuperación)
   consignacionARendirProyectado: number;
   consignacionARendirCobrado: number;
@@ -498,7 +549,17 @@ export interface MonthlyReportData {
 
 export interface DashboardMetrics {
   mesActualLabel: string;
-  // Mes actual (solo parte Layus Motors; excluye monto a rendir de consignación)
+  // Stock Físico en el Local (SOLO propio, disponible/señado, a costo sin ganancia)
+  stockFisicoPropio: number;
+  stockFisicoItems: Vehicle[];
+  // Patrimonio / Capital Total sin efectivo = Stock Físico + Financiaciones Pendientes (vehículos)
+  capitalTotalSinEfectivo: number;
+  // Balance de Vehículos Financiados (5 puntos exactos de Marcos — excluye préstamos y contado)
+  balanceFinanciadosActivos: FinancedBalanceSummary;
+  balanceFinanciadosHistorico: FinancedBalanceSummary;
+  // Sección Préstamos completamente independiente
+  prestamos: LoansSummaryMetrics;
+  // Mes actual (solo vehículos financiados; excluye préstamos y parte a rendir de consignación)
   proyectadoMesActual: number;
   cobradoDelMesEnMes: number;
   cobradoDelMesOtroMes: number;
@@ -521,13 +582,13 @@ export interface DashboardMetrics {
   consignacionGananciaMesCobrado: number;
   consignacionARendirCalle: number;
   consignacionGananciaCalle: number;
-  // Carteras y saldos propios de Layus Motors
+  // Carteras y saldos propios de Layus Motors (solo vehículos)
   capitalFinanciadoActivo: number;
-  saldoPendienteTotal: number; // Saldo pendiente propio (capital propio faltante + ganancia pendiente, incl. ganancia de consignaciones)
-  saldoPendienteBrutoClientes: number; // Incluye lo que adeudan los clientes para rendir a dueños en consignación
+  saldoPendienteTotal: number;
+  saldoPendienteBrutoClientes: number;
   gananciaContadoTotal: number;
   gananciaFinanciadaTotal: number;
-  // Ganancia Unificada (Contado + Financiación real cobrada)
+  // Ganancia Unificada (Contado + Cuotas cobradas del mes / histórico)
   gananciaContadoMes: number;
   gananciaFinanciacionCobradaMes: number;
   gananciaEntregaInicialMes: number;
@@ -537,11 +598,11 @@ export interface DashboardMetrics {
   gananciaFinanciacionCobradaHistorico: number;
   gananciaUnificadaHistorico: number;
   cantidadVentasContadoHistorico: number;
-  // Resumen de Capital Global (SOLO capital propio, excluye consignaciones)
+  // Resumen de Capital Global (SOLO capital propio en vehículos vendidos)
   inversionTotalGlobal: number;
   capitalRecuperadoGlobal: number;
   gananciaProyectadaPendienteGlobal: number;
-  // Total Financiado en la Calle (operaciones activas - solo parte Layus Motors)
+  // Total Financiado en la Calle (operaciones activas de vehículos - solo parte Layus Motors)
   totalEnLaCalle: number;
   gananciaSobreCalle: number;
   cobradoRecuperacionCalle: number;
@@ -551,12 +612,14 @@ export interface DashboardMetrics {
     cuota: Installment;
     diasAtraso: number;
     esConsignacion: boolean;
+    esPrestamo: boolean;
   }>;
   alertasProximas: Array<{
     op: ClientOperation;
     cuota: Installment;
     diasRestantes: number;
     esConsignacion: boolean;
+    esPrestamo: boolean;
   }>;
   clientesConSaldo: Array<{ op: ClientOperation; summary: OperationSummary }>;
 }
@@ -576,14 +639,72 @@ const MESES_ES = [
   'Diciembre',
 ];
 
+function buildFinancedBalance(
+  enrichedVehicleOps: Array<{ op: ClientOperation; summary: OperationSummary }>,
+  onlyActive: boolean
+): FinancedBalanceSummary {
+  const rows: FinancedBalanceRow[] = [];
+
+  for (const { op, summary } of enrichedVehicleOps) {
+    const activo = summary.saldoPendiente > 0;
+    if (onlyActive && !activo) continue;
+
+    const esConsig = summary.esConsignacion;
+    const costoVehiculo = esConsig ? 0 : summary.costoTotal;
+    const dineroYaIngresado = esConsig
+      ? summary.gananciaRealCobrada
+      : summary.totalIngresadoReal;
+    const dineroPendiente = esConsig
+      ? summary.saldoPendientePropio
+      : summary.saldoPendiente;
+    const totalVentaProyectado = dineroYaIngresado + dineroPendiente;
+    const gananciaTotalProyectada = totalVentaProyectado - costoVehiculo;
+
+    rows.push({
+      operationId: op.id,
+      clienteNombre: op.clienteNombre,
+      vehiculoNombre: op.vehiculoNombre,
+      esConsignacion: esConsig,
+      activo,
+      costoVehiculo,
+      dineroYaIngresado,
+      dineroPendiente,
+      totalVentaProyectado,
+      gananciaTotalProyectada,
+    });
+  }
+
+  rows.sort((a, b) => b.dineroPendiente - a.dineroPendiente);
+
+  const costoTotalVehiculos = rows.reduce((a, r) => a + r.costoVehiculo, 0);
+  const dineroYaIngresado = rows.reduce((a, r) => a + r.dineroYaIngresado, 0);
+  const dineroPendienteCobro = rows.reduce((a, r) => a + r.dineroPendiente, 0);
+  const totalVentaProyectado = dineroYaIngresado + dineroPendienteCobro;
+  const gananciaTotalProyectada = totalVentaProyectado - costoTotalVehiculos;
+
+  return {
+    cantidad: rows.length,
+    costoTotalVehiculos,
+    dineroYaIngresado,
+    dineroPendienteCobro,
+    totalVentaProyectado,
+    gananciaTotalProyectada,
+    rows,
+  };
+}
+
 export function computeMonthlyReport(
   operations: ClientOperation[],
   yearMonth: string,
   vehicles: Vehicle[] = [],
+  cashSales: CashSale[] = [],
   today: string = getTodayISO()
 ): MonthlyReportData {
   const [yr, mo] = yearMonth.split('-').map(Number);
   const mesLabelUpper = `${(MESES_ES[(mo || 1) - 1] || '').toUpperCase()} ${yr}`;
+
+  // Solo operaciones de vehículos (los préstamos van en su propia sección independiente)
+  const vehicleOps = operations.filter((op) => !isLoanOperation(op));
 
   let totalProgramadoCuotas = 0;
   let cobradoDelMesEnMes = 0;
@@ -609,7 +730,7 @@ export function computeMonthlyReport(
 
   const gananciaPorCliente: MonthlyClientDetail[] = [];
 
-  for (const op of operations) {
+  for (const op of vehicleOps) {
     const summary = getOperationSummary(op, today, vehicles);
     const esConsig = summary.esConsignacion;
 
@@ -647,7 +768,6 @@ export function computeMonthlyReport(
       const venceEnMes = cuota.fechaVencimiento.startsWith(yearMonth);
       const pagoEnMes = isPaid && pagoDate.startsWith(yearMonth);
 
-      // 1. Cuotas programadas para vencer en yearMonth
       if (venceEnMes) {
         totalProgramadoCuotas += montoPropioCuota;
         recuperacionPrevistaMes += breakdown.montoRecuperacion;
@@ -672,12 +792,10 @@ export function computeMonthlyReport(
           cobradoDelMesEnMes += montoPropioCuota;
           clientCobradoDelMes += montoPropioCuota;
         } else {
-          // Vence en este mes pero fue abonada en otro mes (ej. adelantada antes)
           cobradoDelMesOtroMes += montoPropioCuota;
         }
       }
 
-      // 2. Caja real ingresada en yearMonth
       if (pagoEnMes) {
         totalCobradoCuotas += montoPropioCuota + mora;
         cobradoRecuperacionMes += breakdown.montoRecuperacion;
@@ -736,6 +854,18 @@ export function computeMonthlyReport(
     }
   }
 
+  let gananciaContadoMes = 0;
+  let cantidadVentasContadoMes = 0;
+  for (const sale of cashSales) {
+    if (sale.fechaVenta.startsWith(yearMonth)) {
+      gananciaContadoMes +=
+        sale.gananciaNeta ?? sale.precioVenta - sale.costoInversion;
+      cantidadVentasContadoMes += 1;
+    }
+  }
+
+  const gananciaTotalMes = cobradoGananciaMes + gananciaContadoMes;
+
   gananciaPorCliente.sort(
     (a, b) =>
       b.gananciaPrevistaMes - a.gananciaPrevistaMes ||
@@ -756,6 +886,9 @@ export function computeMonthlyReport(
     cobradoGananciaMes,
     recuperacionPrevistaMes,
     gananciaPrevistaMes,
+    gananciaContadoMes,
+    cantidadVentasContadoMes,
+    gananciaTotalMes,
     consignacionARendirProyectado,
     consignacionARendirCobrado,
     consignacionARendirPendiente,
@@ -777,12 +910,27 @@ export function computeDashboardMetrics(
   const [yr, mo] = currentYearMonth.split('-').map(Number);
   const mesActualLabel = `${MESES_ES[(mo || 1) - 1]} ${yr}`;
 
-  // Fuente única de verdad para el mes en curso
+  const vehicleOps = operations.filter((op) => !isLoanOperation(op));
+  const loanOps = operations.filter((op) => isLoanOperation(op));
+
+  // Fuente única de verdad para el mes en curso (solo vehículos + contado)
   const currentMonth = computeMonthlyReport(
-    operations,
+    vehicleOps,
     currentYearMonth,
     vehicles,
+    cashSales,
     today
+  );
+
+  const enrichedVehicleOps = vehicleOps.map((op) => ({
+    op,
+    summary: getOperationSummary(op, today, vehicles),
+  }));
+
+  const balanceFinanciadosActivos = buildFinancedBalance(enrichedVehicleOps, true);
+  const balanceFinanciadosHistorico = buildFinancedBalance(
+    enrichedVehicleOps,
+    false
   );
 
   let capitalFinanciadoActivo = 0;
@@ -803,8 +951,7 @@ export function computeDashboardMetrics(
   const alertasProximas: DashboardMetrics['alertasProximas'] = [];
   const clientesConSaldo: DashboardMetrics['clientesConSaldo'] = [];
 
-  for (const op of operations) {
-    const summary = getOperationSummary(op, today, vehicles);
+  for (const { op, summary } of enrichedVehicleOps) {
     const esConsig = summary.esConsignacion;
 
     if (summary.saldoPendiente > 0) {
@@ -816,7 +963,6 @@ export function computeDashboardMetrics(
         capitalFinanciadoActivo += cuotasTotalOp;
         cobradoRecuperacionCalle += summary.capitalRecuperadoReal;
       } else {
-        // En consignación, solo suma la parte de ganancia de Layus Motors en el plan de cuotas
         const gananciaCuotasOp = op.cuotas.reduce(
           (acc, c) => acc + (summary.desglosePorCuota[c.numero]?.montoGanancia || 0),
           0
@@ -834,7 +980,6 @@ export function computeDashboardMetrics(
     gananciaFinanciadaTotal += summary.gananciaFinanciadaTotal;
     gananciaFinanciacionCobradaHistorico += summary.gananciaRealCobrada;
 
-    // Si una operación vendida en este mes ya generó excedente de ganancia en su entrega inicial
     if (
       op.fechaVenta?.startsWith(currentYearMonth) &&
       summary.gananciaEntregaInicial > 0
@@ -842,7 +987,6 @@ export function computeDashboardMetrics(
       gananciaEntregaInicialMes += summary.gananciaEntregaInicial;
     }
 
-    // Inversión y recuperación global: SOLO unidades propias (excluye consignaciones)
     if (!esConsig) {
       inversionTotalGlobal += summary.inversionPropia;
       capitalRecuperadoGlobal += summary.capitalRecuperadoReal;
@@ -861,6 +1005,7 @@ export function computeDashboardMetrics(
             cuota,
             diasAtraso: Math.abs(diff),
             esConsignacion: esConsig,
+            esPrestamo: false,
           });
         } else if (diff <= 7) {
           alertasProximas.push({
@@ -868,14 +1013,79 @@ export function computeDashboardMetrics(
             cuota,
             diasRestantes: diff,
             esConsignacion: esConsig,
+            esPrestamo: false,
           });
         }
       }
     }
   }
 
-  let gananciaContadoMes = 0;
-  let cantidadVentasContadoMes = 0;
+  // Métricas independientes de Préstamos (NO contaminan Vehículos Financiados ni Stock)
+  let loanCapitalActivo = 0;
+  let loanIngresadoActivo = 0;
+  let loanPendienteActivo = 0;
+  let loanInteresProyectadoActivo = 0;
+  let loanCobradoMes = 0;
+  let loanRecupMes = 0;
+  let loanInteresMes = 0;
+  let loanPendienteMes = 0;
+  const prestamosActivos: LoansSummaryMetrics['activos'] = [];
+
+  for (const op of loanOps) {
+    const summary = getOperationSummary(op, today, vehicles);
+    if (summary.saldoPendiente > 0) {
+      loanCapitalActivo += summary.costoTotal;
+      loanIngresadoActivo += summary.totalIngresadoReal;
+      loanPendienteActivo += summary.saldoPendiente;
+      loanInteresProyectadoActivo += summary.gananciaFinanciadaTotal;
+      prestamosActivos.push({ op, summary });
+    }
+
+    for (const cuota of op.cuotas) {
+      const breakdown = summary.desglosePorCuota[cuota.numero];
+      const isPaid = cuota.estado === 'abonada' || cuota.estado === 'adelantada';
+      const pagoDate = isPaid
+        ? cuota.fechaPagoReal || cuota.fechaVencimiento
+        : '';
+      const mora = isPaid ? Math.max(0, cuota.moraMonto || 0) : 0;
+
+      if (isPaid && pagoDate.startsWith(currentYearMonth)) {
+        loanCobradoMes += cuota.monto + mora;
+        loanRecupMes += breakdown?.montoRecuperacion || 0;
+        loanInteresMes += (breakdown?.montoGanancia || 0) + mora;
+      }
+
+      if (!isPaid) {
+        if (cuota.fechaVencimiento.startsWith(currentYearMonth)) {
+          loanPendienteMes += cuota.monto;
+        }
+        const diff = diffDaysISO(cuota.fechaVencimiento, today);
+        if (diff < 0) {
+          alertasVencidas.push({
+            op,
+            cuota,
+            diasAtraso: Math.abs(diff),
+            esConsignacion: false,
+            esPrestamo: true,
+          });
+        } else if (diff <= 7) {
+          alertasProximas.push({
+            op,
+            cuota,
+            diasRestantes: diff,
+            esConsignacion: false,
+            esPrestamo: true,
+          });
+        }
+      }
+    }
+  }
+
+  prestamosActivos.sort(
+    (a, b) => b.summary.saldoPendiente - a.summary.saldoPendiente
+  );
+
+  // Ventas de Contado
   let gananciaContadoHistorico = 0;
   const cantidadVentasContadoHistorico = cashSales.length;
 
@@ -884,29 +1094,30 @@ export function computeDashboardMetrics(
     const net = sale.gananciaNeta ?? sale.precioVenta - sale.costoInversion;
     gananciaContadoHistorico += net;
 
-    // Solo sumar costo/recuperación si es unidad PROPIA (las consignaciones no son capital propio)
     if (!esConsig) {
       inversionTotalGlobal += Math.max(0, sale.costoInversion || 0);
       capitalRecuperadoGlobal += Math.max(0, sale.costoInversion || 0);
     }
-
-    if (sale.fechaVenta.startsWith(currentYearMonth)) {
-      gananciaContadoMes += net;
-      cantidadVentasContadoMes += 1;
-    }
   }
 
-  const gananciaFinanciacionCobradaMes =
-    currentMonth.cobradoGananciaMes + gananciaEntregaInicialMes;
-  const gananciaUnificadaMes =
-    gananciaContadoMes + gananciaFinanciacionCobradaMes;
+  // En el mes actual, Ganancia Total del Mes = Ganancia cobrada en cuotas + Ganancia por ventas de contado (exacto al cierre de Marcos)
+  const gananciaContadoMes = currentMonth.gananciaContadoMes;
+  const cantidadVentasContadoMes = currentMonth.cantidadVentasContadoMes;
+  const gananciaFinanciacionCobradaMes = currentMonth.cobradoGananciaMes;
+  const gananciaUnificadaMes = currentMonth.gananciaTotalMes;
   const gananciaUnificadaHistorico =
     gananciaContadoHistorico + gananciaFinanciacionCobradaHistorico;
 
-  const inversionStockDisponible = vehicles
-    .filter((v) => v.estado !== 'vendido' && !isVehicleConsignacion(v))
-    .reduce((acc, v) => acc + Math.max(0, v.costo || 0), 0);
-  const inversionTotalACosto = inversionTotalGlobal + inversionStockDisponible;
+  // Stock Físico en el Local (SOLO propio, disponible o señado, a costo sin ganancia)
+  const stockFisicoItems = vehicles.filter(
+    (v) => v.estado !== 'vendido' && !isVehicleConsignacion(v)
+  );
+  const stockFisicoPropio = stockFisicoItems.reduce(
+    (acc, v) => acc + Math.max(0, v.costo || 0),
+    0
+  );
+  const inversionTotalACosto = inversionTotalGlobal + stockFisicoPropio;
+  const capitalTotalSinEfectivo = stockFisicoPropio + saldoPendienteTotal;
 
   alertasVencidas.sort((a, b) => b.diasAtraso - a.diasAtraso);
   alertasProximas.sort((a, b) => a.diasRestantes - b.diasRestantes);
@@ -916,6 +1127,24 @@ export function computeDashboardMetrics(
 
   return {
     mesActualLabel,
+    stockFisicoPropio,
+    stockFisicoItems,
+    capitalTotalSinEfectivo,
+    balanceFinanciadosActivos,
+    balanceFinanciadosHistorico,
+    prestamos: {
+      cantidadActivos: prestamosActivos.length,
+      cantidadTotal: loanOps.length,
+      capitalPrestadoActivo: loanCapitalActivo,
+      totalIngresadoActivo: loanIngresadoActivo,
+      pendienteCobroActivo: loanPendienteActivo,
+      interesProyectadoActivo: loanInteresProyectadoActivo,
+      cobradoMesActual: loanCobradoMes,
+      recuperacionMesActual: loanRecupMes,
+      interesCobradoMesActual: loanInteresMes,
+      pendienteMesActual: loanPendienteMes,
+      activos: prestamosActivos,
+    },
     proyectadoMesActual: currentMonth.totalProgramadoCuotas,
     cobradoDelMesEnMes: currentMonth.cobradoDelMesEnMes,
     cobradoDelMesOtroMes: currentMonth.cobradoDelMesOtroMes,

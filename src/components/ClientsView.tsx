@@ -27,7 +27,7 @@ import {
   PaymentReceipt,
   Vehicle,
 } from '../types';
-import { getOperationSummary } from '../utils/finance';
+import { getOperationSummary, isLoanOperation } from '../utils/finance';
 import { buildWhatsAppUrl, formatARS, formatDateAR } from '../utils/formatters';
 import { ApprovePaymentModal } from './ApprovePaymentModal';
 import { ReceiptModal } from './ReceiptModal';
@@ -101,13 +101,18 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
   const [editingNotes, setEditingNotes] = useState<string | null>(null);
   const [editingCost, setEditingCost] = useState<string | null>(null);
 
+  const vehicleOperations = useMemo(
+    () => operations.filter((op) => !isLoanOperation(op)),
+    [operations]
+  );
+
   const enriched = useMemo(
     () =>
-      operations.map((op) => ({
+      vehicleOperations.map((op) => ({
         op,
         summary: getOperationSummary(op, undefined, vehicles),
       })),
-    [operations, vehicles]
+    [vehicleOperations, vehicles]
   );
 
   const counts = {
@@ -227,7 +232,7 @@ export const ClientsView: React.FC<ClientsViewProps> = ({
       </div>
 
       {sectionMode === 'finalizadas' ? (
-        <FinalizedRecordsView operations={operations} />
+        <FinalizedRecordsView operations={vehicleOperations} />
       ) : (
         <>
 

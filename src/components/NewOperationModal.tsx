@@ -48,7 +48,7 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
     isVehicleConsignacion(initialVeh)
   );
   const [modoConsignacion, setModoConsignacion] =
-    useState<ConsignmentProfitMode>('proporcional');
+    useState<ConsignmentProfitMode>('primero_dueno');
   const [costoTotal, setCostoTotal] = useState<string>(
     initialVeh ? String(initialVeh.costo) : '0'
   );
@@ -438,11 +438,11 @@ export const NewOperationModal: React.FC<NewOperationModalProps> = ({
                         }
                         className="w-full bg-white border border-purple-300 rounded-lg px-3 py-1.5 text-xs text-zinc-900"
                       >
-                        <option value="proporcional">
-                          Proporcional en cada cuota (Recomendado)
-                        </option>
                         <option value="primero_dueno">
-                          Primero rendir al dueño, luego tu ganancia
+                          Primero rendir al dueño, últimas cuotas = tu ganancia (Recomendado)
+                        </option>
+                        <option value="proporcional">
+                          Proporcional en cada cuota
                         </option>
                       </select>
                     </div>

@@ -5,10 +5,11 @@ import {
   ConsignmentProfitMode,
   Installment,
   InstallmentStatus,
+  OperationType,
   Vehicle,
 } from '../types';
 import { addMonthsISO, formatARS, getTodayISO } from '../utils/formatters';
-import { isOperationConsignacion } from '../utils/finance';
+import { isLoanOperation, isOperationConsignacion } from '../utils/finance';
 
 interface EditOperationModalProps {
   operation: ClientOperation;
@@ -33,6 +34,9 @@ export const EditOperationModal: React.FC<EditOperationModalProps> = ({
     operation.observacionesLegales || ''
   );
 
+  const [tipoOperacion, setTipoOperacion] = useState<OperationType>(
+    isLoanOperation(operation) ? 'prestamo' : 'vehiculo'
+  );
   const [vehiculoNombre, setVehiculoNombre] = useState(operation.vehiculoNombre);
   const [fechaVenta, setFechaVenta] = useState(operation.fechaVenta);
   const [esConsignacion, setEsConsignacion] = useState<boolean>(
@@ -40,7 +44,7 @@ export const EditOperationModal: React.FC<EditOperationModalProps> = ({
   );
   const [modoConsignacion, setModoConsignacion] =
     useState<ConsignmentProfitMode>(
-      operation.modoConsignacion || 'proporcional'
+      operation.modoConsignacion || 'primero_dueno'
     );
   const [vehiculoCosto, setVehiculoCosto] = useState<string>(
     String(operation.vehiculoCosto || 0)
@@ -199,8 +203,12 @@ export const EditOperationModal: React.FC<EditOperationModalProps> = ({
           })
         : [];
 
+      const finalEsConsignacion =
+        tipoOperacion === 'prestamo' ? false : esConsignacion;
+
       const updated: ClientOperation = {
         ...operation,
+        tipoOperacion,
         clienteNombre: clienteNombre.trim().toUpperCase(),
         clienteDni: clienteDni.trim(),
         clienteTelefono: clienteTelefono.trim(),
@@ -208,8 +216,8 @@ export const EditOperationModal: React.FC<EditOperationModalProps> = ({
         observacionesLegales: observacionesLegales.trim(),
         vehiculoNombre: vehiculoNombre.trim().toUpperCase(),
         vehiculoCosto: costoNum,
-        esConsignacion,
-        ...(esConsignacion
+        esConsignacion: finalEsConsignacion,
+        ...(finalEsConsignacion
           ? {
               modoConsignacion,
               gananciaConsignacion: gananciaConsignacionCalculada,
@@ -326,10 +334,41 @@ export const EditOperationModal: React.FC<EditOperationModalProps> = ({
             <h3 className="text-xs font-semibold uppercase tracking-wider text-[#DC2626]">
               2. Operación, Costo Total y Entrega
             </h3>
+            {/* Tipo de Operación: Vehículo vs Préstamo */}
+            <div className="flex items-center gap-2">
+              <button
+                type="button"
+                onClick={() => setTipoOperacion('vehiculo')}
+                className={`flex-1 py-2 px-3 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
+                  tipoOperacion === 'vehiculo'
+                    ? 'bg-red-50 border-[#DC2626] text-[#DC2626]'
+                    : 'bg-zinc-50 border-zinc-200 text-zinc-600'
+                }`}
+              >
+                Financiación de Vehículo
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setTipoOperacion('prestamo');
+                  setEsConsignacion(false);
+                }}
+                className={`flex-1 py-2 px-3 rounded-xl border text-xs font-semibold cursor-pointer transition-colors ${
+                  tipoOperacion === 'prestamo'
+                    ? 'bg-indigo-50 border-indigo-600 text-indigo-700'
+                    : 'bg-zinc-50 border-zinc-200 text-zinc-600'
+                }`}
+              >
+                Préstamo de Dinero (sección aparte)
+              </button>
+            </div>
+
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-[11px] text-zinc-600 mb-1">
-                  Vehículo / Unidad
+                  {tipoOperacion === 'prestamo'
+                    ? 'Concepto / Referencia'
+                    : 'Vehículo / Unidad'}
                 </label>
                 <input
                   type="text"
@@ -341,7 +380,9 @@ export const EditOperationModal: React.FC<EditOperationModalProps> = ({
               </div>
               <div>
                 <label className="block text-[11px] text-zinc-600 mb-1">
-                  Fecha de Venta
+                  {tipoOperacion === 'prestamo'
+                    ? 'Fecha del Préstamo'
+                    : 'Fecha de Venta'}
                 </label>
                 <input
                   type="date"
@@ -353,9 +394,11 @@ export const EditOperationModal: React.FC<EditOperationModalProps> = ({
               </div>
               <div>
                 <label className="block text-[11px] text-zinc-600 mb-1">
-                  {esConsignacion
-                    ? 'Monto a rendir al dueño ($)'
-                    : 'Costo Total del Vehículo ($)'}
+                  {tipoOperacion === 'prestamo'
+                    ? 'Capital Prestado ($)'
+                    : esConsignacion
+                      ? 'Monto a rendir al dueño ($)'
+                      : 'Costo Total del Vehículo ($)'}
                 </label>
                 <input
                   type="number"
@@ -379,7 +422,8 @@ export const EditOperationModal: React.FC<EditOperationModalProps> = ({
               </div>
             </div>
 
-            {/* Consignación Toggle */}
+            {/* Consignación Toggle (solo vehículos) */}
+            {tipoOperacion !== 'prestamo' && (
             <div
               className={`rounded-xl border p-3.5 space-y-2.5 ${
                 esConsignacion
@@ -433,11 +477,11 @@ export const EditOperationModal: React.FC<EditOperationModalProps> = ({
                         }
                         className="w-full bg-white border border-purple-300 rounded-lg px-3 py-1.5 text-xs text-zinc-900"
                       >
-                        <option value="proporcional">
-                          Proporcional en cada cuota (Recomendado)
-                        </option>
                         <option value="primero_dueno">
-                          Primero rendir al dueño, luego tu ganancia
+                          Primero rendir al dueño, últimas cuotas = tu ganancia (Recomendado)
+                        </option>
+                        <option value="proporcional">
+                          Proporcional en cada cuota
                         </option>
                       </select>
                     </div>
@@ -452,6 +496,7 @@ export const EditOperationModal: React.FC<EditOperationModalProps> = ({
                 </div>
               )}
             </div>
+            )}
 
             <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3.5 space-y-3">
               <label className="flex items-center justify-between cursor-pointer">
